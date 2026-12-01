@@ -52,6 +52,7 @@ function day(sessionDate: string): ScreeningCandidates {
       snapshot_at_utc: null,
       pulled_at_utc: null,
       age_seconds: null,
+      recording_at_snapshot: null,
       also_recorded_in: [],
     },
     watch_coverage: {

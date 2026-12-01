@@ -943,6 +943,8 @@ const en = {
     "{date} (New York): {watches} condition watches, {interrupted} interrupted; {state}.",
   "candidates.recording": "recording now",
   "candidates.notRecording": "not recording now",
+  "candidates.recordingAtSnapshot":
+    "{device} was recording when the copy was made",
   "candidates.noRecord":
     "{date}: no condition record. The condition recorder (watch-condition) has not run; only added tickers are listed.",
   "candidates.refresh": "Refresh",
@@ -3239,6 +3241,7 @@ const ko: Record<MessageKey, string> = {
     "{date}(뉴욕): 조건검색 구독 {watches}회, 중단 {interrupted}회 · {state}.",
   "candidates.recording": "지금 기록 중",
   "candidates.notRecording": "지금은 기록하지 않음",
+  "candidates.recordingAtSnapshot": "사본을 만들 때 {device}에서 기록 중",
   "candidates.noRecord":
     "{date}: 조건검색 기록이 없습니다. 기록기(watch-condition)가 돌지 않아 직접 넣은 종목만 보입니다.",
   "candidates.refresh": "새로 고침",

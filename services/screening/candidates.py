@@ -245,6 +245,12 @@ def read_condition(
     if cut <= window.pre_open_utc:
         # The copy was made before this session: it can hold nothing of it.
         read = WatchRead(recorded=True)
+        choice.recording_at_snapshot = False
+    elif cut < cutoff:
+        # Read as of the snapshot: was the copy's source still recording when it was made?
+        read = read_watched(path, window, cut, condition_name, now=cut)
+        choice.recording_at_snapshot = read.coverage.open_now
+        read.coverage.open_now = False
     else:
         read = read_watched(path, window, cut, condition_name, now=now)
     if cut < high_time:

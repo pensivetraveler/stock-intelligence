@@ -7693,6 +7693,10 @@ export interface ScreeningCandidates {
      */
     age_seconds: number | null;
     /**
+     * When the read was cut at the copy's snapshot: whether the source machine was recording (a watch open) when the copy was made. `watch_coverage.open_now` is then false, since this Mac cannot know the present. Null when the copy did not cut the read.
+     */
+    recording_at_snapshot: boolean | null;
+    /**
      * Other files that also hold this session's record; they were not read.
      *
      * @maxItems 50
