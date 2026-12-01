@@ -631,7 +631,11 @@ export function CandidatesPanel({
                 interrupted: coverage?.interrupted ?? 0,
                 state: coverage?.open_now
                   ? t("candidates.recording")
-                  : t("candidates.notRecording"),
+                  : source?.recording_at_snapshot
+                    ? t("candidates.recordingAtSnapshot", {
+                        device: source.device ?? "",
+                      })
+                    : t("candidates.notRecording"),
               })
             : t("candidates.noRecord", { date: document.session_date })}
         </p>
