@@ -68,6 +68,25 @@
 - **다시 볼 조건(회신):** 32GB 증설과 Vulkan 실측(토큰/초, 수집기와 같이 돌 때 메모리)이 끝나면 `local:` 경로를 요청해 평가 / OpenRouter·OpenAI 장애로 장 뒤 처리가 하루 이상 밀림 / 해당 작업의 클라우드 비용이 사용자 상한에 닿거나 상한이 크게 낮아짐 / 초안 후보가 OpenRouter나 NVIDIA에 올라와 클라우드에서 먼저 잴 수 있게 됨.
 - **보충(같은 날):** 초안 후보 셋 모두 OpenRouter에 있다(2026-12-02 `/api/v1/models`, 백만 토큰당 입력/출력): `openai/gpt-oss-20b` 문맥 131k $0.17/$0.36(`:batch` $0.024/$0.112), `google/gemma-4-26b-a4b-it` 262k $0.09/$0.30(`:free` 있음), `qwen/qwen3.6-35b-a3b` 262k $0.10/$0.89. 다시 볼 조건 4가 이미 충족돼, 증설 전에도 `models eval`로 같은 세트에서 기준(`openai/gpt-6-luna`)과 비교할 수 있다(public 세트면 몇 센트). OpenRouter 값도 서버 결과라 미니PC Q4와 같다고 보지 않는다. **권고 순서: 클라우드 평가에서 기준을 넘는 후보가 있을 때만 로컬 설치·실측으로 넘어간다.** 평가 요청에는 세트 경로와 data 등급을 적는다.
 
+### OpenRouter 후보 평가 (`[회신 #siw-infra-2]`, 2026-12-02)
+
+세트 news-analysis `evals/nir-judge-6.json`(33건, sha256 `ab5d5b501630ce9196578148a25eed4a9147eb94f766784618f3f5d2debdd29f`, 파일 수정 없음, 담당 확인 `[회신 #minipc-llm-1]`), 기준 `openai/gpt-6-luna`. 보고서는 Local AI Gateway 앱 데이터 `openrouter/evals/`. 서버 정밀도 결과라 미니PC Q4 양자화와 같다고 보지 않는다.
+
+| 후보                        | data                                            | maxTokens  | 답/33 | 통과율               | 건당       | 평균 지연 | 보고서                                                    |
+| --------------------------- | ----------------------------------------------- | ---------- | ----- | -------------------- | ---------- | --------- | --------------------------------------------------------- |
+| luna(기준)                  | private                                         | 2000       | 33    | 0.999~1.0            | 약 $0.0005 | 6.5초     | 각 보고서에 함께                                          |
+| `google/gemma-4-26b-a4b-it` | private                                         | 2000       | 33    | 0.985                | $0.00042   | 5.0초     | `2026-12-01T15-14-15-042Z-nir-judge-6.json`               |
+| `openai/gpt-oss-20b`        | private                                         | 2000       | 11    | 0.32(22건 길이 초과) | —          | —         | 위와 같음                                                 |
+| `openai/gpt-oss-20b`        | private                                         | 8000(사본) | 33    | 0.987                | $0.00028   | 24.4초    | `2026-12-01T15-38-55-162Z-nir-judge-6-mt8000.json`        |
+| `qwen/qwen3.6-35b-a3b`      | public(사본, private는 중국 모델 규칙으로 거부) | 2000       | 0     | 0(전부 길이 초과)    | —          | —         | `2026-12-01T15-22-04-841Z-nir-judge-6-public-copy.json`   |
+| `qwen/qwen3.6-35b-a3b`      | public(사본)                                    | 8000(사본) | 33    | 0.994                | $0.0052    | 35.8초    | `2026-12-01T15-38-55-191Z-nir-judge-6-mt8000-public.json` |
+
+- 실패 검사(대개 사례당 1~3개 항목): gemma 11건(analyst-not-counterparty, license-upfront-milestones 등), gpt-oss(8000) 9건(government-award 등), qwen 4건(contract-undisclosed 등).
+- gpt-oss-20b와 qwen은 숨은 추론 토큰 때문에 출력이 길고 느리다(클라우드에서도 24~36초). 미니PC에서는 몇 배 더 걸릴 수 있다. gpt-oss는 출력 8000토큰이 필요해 문맥 8,192로는 부족하다(입력 + 8000).
+- 평가 비용 약 $0.96(그중 약 $0.63은 Gateway 쪽 기준 지정 누락으로 버린 실행). 기록: ai-collab `logs/ai-calls/2026-12-02.md`. 운영 NIR 배정은 바뀌지 않는다.
+- **로컬 측정 순서(이 수치에서 정함):** 1순위 `gemma4:26b`(가장 빠르고 2000토큰으로 충분), 2순위 `gpt-oss:20b`(문맥을 약 12,288로 올려 잰다). qwen은 뺀다(데이터 규칙상 public만, 가장 느리고 비쌈, 코딩용).
+- 1차 선별 결과는 통과율이 기준(1.0)보다 약간 낮다(0.985~0.994). 오프라인 대체 후보로는 측정할 가치가 있지만, 운영 경로로 바꾸려면 다시 배정을 받는다.
+
 ## Decision (제안 — 확정 전)
 
 ### 1. 설치 조건 (모두 갖춰야 설치)
@@ -113,7 +132,8 @@ systemd drop-in으로:
 - 입력 처리 속도(tokens/s), 출력 속도(tokens/s), 첫 응답까지 시간 — Ollama API 응답의 `prompt_eval_count/duration`, `eval_count/duration`.
 - 메모리 피크: `systemctl show ollama -p MemoryPeak`, `mem_info_gtt_used`·`mem_info_vram_used`, `free`.
 - 같은 시각 SIW 서비스: `NRestarts`, 로그의 오류·재시작, 모의 실행기 heartbeat. 시험은 장 밖이라 수집기는 `waiting`이지만, 다음 장 세션 기록에 빈틈이 없는지도 본다.
-- 품질은 이 ADR에서 판정하지 않는다. Local AI Gateway의 평가(기존 news-analysis·희석 평가 세트)로 본다.
+- 모델 순서는 위 "OpenRouter 후보 평가"의 1순위 `gemma4:26b`, 2순위 `gpt-oss:20b`(`num_ctx` 약 12,288).
+- 품질은 이 ADR에서 판정하지 않는다. 로컬 결과는 Local AI Gateway의 `local:` 경로(실측 뒤 요청)로 같은 `nir-judge-6` 세트에서 본다.
 
 ### 7. 되돌리기
 
