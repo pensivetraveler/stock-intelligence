@@ -243,3 +243,36 @@ def recorded_halts(path: Path) -> GetHaltRead:
         )
 
     return read
+
+
+def recorded_halts_in(data_dir: Path) -> GetHaltRead:
+    """`recorded_halts` on the one SIP status record that holds the session (ADR 0059 §2).
+
+    This Mac's own file or a copy pulled from the mini PC, never both. A copy is read only
+    up to its snapshot; the note says so when that cuts the session short.
+    """
+    from services.screening.record_copies import choose_status_record
+
+    def read(symbol: str, window: Any, as_of: datetime) -> HaltRead:
+        high = min(as_of, window.post_close_utc)
+        choice = choose_status_record(data_dir, window.pre_open_utc, high)
+        if choice.file is None:
+            return recorded_halts(data_dir / "screeners" / "sip_status_watch.sqlite3")(
+                symbol, window, as_of
+            )
+        cut = choice.cut(as_of)
+        result = recorded_halts(choice.file.path)(symbol, window, cut)
+        if choice.file.origin == "pulled":
+            snapshot = choice.file.snapshot_at_utc
+            made = "" if snapshot is None else f", {_text(snapshot)}에 만듦"
+            result.note += f"; {choice.file.device} 사본{made}"
+            if cut < high:
+                result.note += ", 그 뒤는 아직 받지 않음"
+                if result.available:
+                    result.gaps.append((max(cut, window.pre_open_utc), high))
+        if choice.also_recorded_in:
+            others = ", ".join(item.device for item in choice.also_recorded_in)
+            result.note += f"; 같은 세션 기록이 {others}에도 있으나 읽지 않음"
+        return result
+
+    return read

@@ -35,7 +35,7 @@ from typing import Any
 from services.api.screening_off_exchange_routes import OffExchangeChecks
 from services.api.screening_routes import SYMBOL, DilutionChecks
 from services.market_data.calendar import NEW_YORK, UsEquityCalendar
-from services.screening.candidates import read_watched, utc_text, watch_path
+from services.screening.candidates import read_condition, utc_text
 from services.screening.material import stage2_by_symbol, stage2_verdict
 from services.screening.stage4 import pick, request_note, rules_only
 from services.screening.store import ScreeningStore
@@ -58,7 +58,7 @@ def session_candidates(
     screening: ScreeningStore, root: Path, window: Any, cutoff: datetime, condition_name: str
 ) -> list[str]:
     """The day's candidates as the panel lists them, in the order they first appeared."""
-    watched = read_watched(watch_path(root), window, cutoff, condition_name)
+    watched, _source = read_condition(root, window, cutoff, condition_name)
     seen: dict[str, str] = {item.symbol: item.first_seen_utc for item in watched.symbols}
     for symbol, added in screening.manual(window.session_date):
         seen.setdefault(symbol, added)

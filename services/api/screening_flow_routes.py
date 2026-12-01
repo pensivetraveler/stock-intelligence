@@ -30,13 +30,12 @@ from fastapi.responses import JSONResponse
 from packages.contracts.validator import validate_document
 from services.api.journal_routes import ErrorResponse
 from services.backtest.data import GetBars
-from services.collector.halt_watch import store_path
 from services.market_data.calendar import NEW_YORK, SessionWindow, UsEquityCalendar
 from services.market_data.provider import MarketDataError
-from services.screening.candidates import read_watched, utc_text, watch_path
+from services.screening.candidates import read_condition, utc_text
 from services.screening.flow_bars import SettledBarsMemo
 from services.screening.flow_watch import CHECK_VERSION, RULES_VERSION, flow_check
-from services.screening.halts import HaltRead, recorded_halts
+from services.screening.halts import HaltRead, recorded_halts_in
 from services.screening.material import (
     RULES_VERSION as STAGE2_RULES_VERSION,
 )
@@ -105,13 +104,14 @@ def register_screening_flow_routes(
             return error_response(request, 422, "not_a_session", "that date has no US session")
         now = clock()
         cutoff = min(now, window.post_close_utc)
-        watched = read_watched(watch_path(root), window, cutoff, CONDITION_NAME, now=now)
+        watched, _source = read_condition(root, window, cutoff, CONDITION_NAME, now=now)
         symbols = [item.symbol for item in watched.symbols]
         symbols += [s for s, _ in screening.manual(window.session_date) if s not in symbols]
         memo.use_session(window.pre_open_utc)
         bars = memo.bars(get_bars())
-        # By default, what `siw-collector watch-halts` recorded under the data dir.
-        read_halts = halts or recorded_halts(store_path(root))
+        # By default, what `siw-collector watch-halts` recorded: this Mac's file or the copy
+        # pulled from the mini PC that holds the session (ADR 0059 §2).
+        read_halts = halts or recorded_halts_in(root)
         verdicts = stage2(screening, window.session_date)
 
         def judge(symbol: str) -> dict[str, Any]:

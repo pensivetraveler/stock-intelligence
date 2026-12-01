@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from services.market_data.calendar import UsEquityCalendar
-from services.screening.candidates import read_watched, watch_path
+from services.screening.candidates import read_condition
 from services.screening.off_exchange import OffExchangeLimits
 from services.screening.store import ScreeningStore
 from services.screening.structure.service import StructureStore
@@ -76,9 +76,7 @@ class CandidatePrefetch:
         if not latest or latest[0].session_date in self._done:
             return None
         window = latest[0]
-        watched = read_watched(
-            watch_path(root), window, window.post_close_utc, self._condition_name
-        )
+        watched, source = read_condition(root, window, window.post_close_utc, self._condition_name)
         symbols = {item.symbol for item in watched.symbols}
         symbols |= {symbol for symbol, _added in screening.manual(window.session_date)}
         count = max(
@@ -89,7 +87,10 @@ class CandidatePrefetch:
         queued = sorted(symbol for symbol in symbols if SYMBOL.fullmatch(symbol))
         for symbol in queued:
             filler.request(symbol, windows, background=True)
-        self._done.add(window.session_date)
+        # A copy pulled before the session ended (ADR 0059 §2) may still miss symbols: the
+        # session is asked again after the next pull.
+        if source.cut(window.post_close_utc) >= window.post_close_utc:
+            self._done.add(window.session_date)
         return {"session_date": window.session_date.isoformat(), "symbols": queued}
 
     def start(

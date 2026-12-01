@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Literal
 
 from services.market_data.calendar import SessionWindow
+from services.screening.record_copies import RecordChoice, choose_condition_record
 
 # A pause between two watches longer than this is a gap: a renewal takes well under a
 # second (0.3 s on 2026-11-09).
@@ -30,7 +31,9 @@ GAP_SECONDS = 5.0
 STALE_SECONDS = 1800.0 + 120.0
 
 FirstSeenHow = Literal["enter_event", "first_list", "list_after_gap", "list_on_renewal"]
-GapReason = Literal["before_first_watch", "between_watches", "not_recording", "no_record"]
+GapReason = Literal[
+    "before_first_watch", "between_watches", "not_recording", "no_record", "not_pulled"
+]
 
 
 def utc_text(moment: datetime) -> str:
@@ -217,3 +220,35 @@ def read_watched(
         item.in_list = item.symbol in members
     ordered = sorted(found.values(), key=lambda item: (item.first_seen_utc, item.symbol))
     return WatchRead(recorded=True, coverage=coverage, symbols=ordered)
+
+
+def read_condition(
+    data_dir: Path,
+    window: SessionWindow,
+    cutoff: datetime,
+    condition_name: str,
+    now: datetime | None = None,
+) -> tuple[WatchRead, RecordChoice]:
+    """`read_watched` on the one record that holds this session (ADR 0059 §2).
+
+    The record is this Mac's own file or a copy pulled from the mini PC
+    (`services.screening.record_copies`); they are not merged. A copy is read only up to its
+    snapshot, and the rest of the window up to the cutoff is a `not_pulled` gap.
+    """
+    high_time = min(cutoff, window.post_close_utc)
+    choice = choose_condition_record(data_dir, window.pre_open_utc, high_time, condition_name)
+    path = watch_path(data_dir) if choice.file is None else choice.file.path
+    cut = choice.cut(cutoff)
+    # A cut copy is never recording now, even when read without `now`.
+    if now is None and cut < cutoff:
+        now = cutoff
+    if cut <= window.pre_open_utc:
+        # The copy was made before this session: it can hold nothing of it.
+        read = WatchRead(recorded=True)
+    else:
+        read = read_watched(path, window, cut, condition_name, now=now)
+    if cut < high_time:
+        start = max(cut, window.pre_open_utc)
+        if _gap(start, high_time):
+            read.coverage.gaps.append(WatchGap(utc_text(start), utc_text(high_time), "not_pulled"))
+    return read, choice

@@ -3689,3 +3689,15 @@
   - `repoDir`는 메인 체크아웃이고, app.asar sha256은 `7d699512…`이다. 서명은 하지 않았다. 설치본 app.asar에 `bt.multHint` 문구가 들어 있는 것을 확인했다.
   - 실행 확인: 앱을 연 뒤에도 8765는 상주 API(pid 90976, collector-app) 그대로였다. Research가 봉·스크리닝 흐름을 200으로 받았다.
   - 미확인: 설치본 화면에서 배수 칸을 직접 열어 보지는 않았다(같은 코드의 브라우저 미리보기에서는 확인했다).
+
+## ADR 0059 2단계: 미니PC 기록을 Mac으로 받기 — 2026-12-01 (mondash #446)
+
+- **요청:** SIW 조건검색·당일급등주 세션 [요청 #sel-cond-1]. 12-01 '오늘의 후보'가 비었다(`watch_coverage.watches` 0, `no_record`). Mac 기록은 2026-11-27에서 멈췄고, 미니PC는 11-30부터 기록한다. 사용자 승인: "시작해"(SIW 운영 인프라 세션).
+- **변경:**
+  - `python -m services.collector.pull_records --host <미니PC>`: SSH로 미니PC의 기록 두 개를 읽기 전용으로 열어 SQLite 백업을 만들고, Mac의 `SIW_DATA_DIR/screeners/pulled/mini-pc/`로 받는다. sha256·`integrity_check`가 맞을 때만 바꿔 넣고 `pull.json`에 백업 시각·받은 시각·원본 기기를 남긴다. Mac의 원래 파일은 건드리지 않는다.
+  - `services/screening/record_copies.py`: 세션마다 기록이 있는 파일 하나만 고른다(둘 다면 새 사본, 다른 쪽은 `also_recorded_in`). 사본은 백업 시각까지만 읽고, 그 뒤는 빈틈 `not_pulled`.
+  - 후보·흐름·4단계·장 전 불러오기가 모두 이 선택을 쓴다. 거래정지 기록(`recorded_halts_in`)도 같다.
+  - 계약: `ScreeningCandidates.record_source`(필수), 빈틈 사유 `not_pulled`. 후보 패널에 출처·신선도 줄과 "다른 파일에도 기록 있음" 경고.
+- **시험:** `tests/screening/test_record_copies.py`(7개), `tests/collector/test_pull_records.py`(원격 스크립트를 가짜 홈에서 실제로 돌림, 4개), 후보 패널 vitest 1개. `scripts/verify.sh` 결과는 PR에 적는다.
+- **실기기(2026-12-01 14:18Z):** 미니PC에서 두 파일을 받았다(조건검색 1.5MB, SIP 2.7MB, 미니PC 임시 파일 지워짐). 새 코드로 Mac 데이터를 읽으면 11-20은 Mac 파일(구독 33·종목 55), 11-30은 사본(구독 33·종목 96), 12-01은 사본(구독 11·종목 21, 14:18Z 뒤 `not_pulled`)이다.
+- **남은 것:** 상주 API(collector-app)와 Research 설치본은 병합·배포 전까지 옛 코드다. 주기적으로 받는 설정은 없다(넣기 전 사용자 확인).
