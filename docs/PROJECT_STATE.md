@@ -3701,3 +3701,9 @@
 - **시험:** `tests/screening/test_record_copies.py`(7개), `tests/collector/test_pull_records.py`(원격 스크립트를 가짜 홈에서 실제로 돌림, 4개), 후보 패널 vitest 1개. `scripts/verify.sh` 결과는 PR에 적는다.
 - **실기기(2026-12-01 14:18Z):** 미니PC에서 두 파일을 받았다(조건검색 1.5MB, SIP 2.7MB, 미니PC 임시 파일 지워짐). 새 코드로 Mac 데이터를 읽으면 11-20은 Mac 파일(구독 33·종목 55), 11-30은 사본(구독 33·종목 96), 12-01은 사본(구독 11·종목 21, 14:18Z 뒤 `not_pulled`)이다.
 - **남은 것:** 상주 API(collector-app)와 Research 설치본은 병합·배포 전까지 옛 코드다. 주기적으로 받는 설정은 없다(넣기 전 사용자 확인).
+
+## 미니PC 기록 주기 받기 LaunchAgent — 2026-12-01 (mondash #448)
+
+- **사용자 결정:** "설치해"(SIW 운영 인프라 세션). ADR 0059 2단계의 받기를 주기 실행으로 바꾼다.
+- **변경:** `python -m services.collector.launchd install|uninstall|status|print --host <미니PC> --data-dir <절대 경로>`. LaunchAgent `com.siw.collector.pull-records`가 `services.collector.pull_records`를 로그인 때와 `StartInterval`(기본 300초, 최소 60초)마다 실행한다. `KeepAlive`와 환경 변수는 없다. 로그는 `~/Library/Logs/siw/pull-records.log`. 런북 4b절·ADR 0059에 적었다.
+- **시험:** `tests/collector/test_launchd.py`(plist 내용, 설치·해제·상태, 인자 검사; launchctl은 가짜).
