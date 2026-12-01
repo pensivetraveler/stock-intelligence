@@ -251,6 +251,7 @@ uv run python -m services.collector.pull_records --host 192.168.0.113 --data-dir
 
 - **RAM:** K12의 출고 램 구성(한 개 또는 두 개)은 확인하지 않았다. 슬롯이 둘 다 차 있으면 16GB를 더하려면 교체해야 한다. 증설 뒤 `free -h`로 용량을 확인한다.
 - **2TB SSD:** OS는 512GB에 그대로 둔다. 2TB는 ext4로 포맷해 `/data`처럼 붙이고, `/etc/fstab`에는 UUID로 적는다. 시세 저장(`SIW_DATA_DIR`) 등을 옮길지는 그때 정한다. 옮기기 전의 데이터 경로와 백업을 먼저 확인한다.
+- **BIOS 내장 GPU 고정 배정:** 지금 6GB(`/sys/class/drm/card1/device/mem_info_vram_total`, 2026-12-02)라 16GB 중 OS는 9.5GiB만 본다. 증설 때 BIOS의 UMA Frame Buffer 값을 적어 두고, 바꾸지는 않는다(ADR 0062 2절 — 로컬 LLM 측정 뒤 정함).
 - 증설 뒤 5절의 재부팅 → 로그인 항목을 한 번 더 확인한다.
 
 ## 7. 실계좌 운영 전에 남은 일
@@ -258,3 +259,188 @@ uv run python -m services.collector.pull_records --host 192.168.0.113 --data-dir
 - Mac의 SIW Research에서 승인한 전략 버전을 미니PC로 옮기는 경로가 없다. 네트워크 파일시스템으로 SQLite를 공유하는 방식은 지원하지 않는다.
 - 원격 화면은 2a절(원격 로그인)로 생겼다. 원격 킬 스위치는 없다. 당장은 SSH에서 `systemctl --user stop com.pensivetraveler.siw.agent.runner.service com.pensivetraveler.siw.agent.live-runner.service`가 대안이다. 다시 로그인했을 때 주문을 막는 것은 DB의 정지 상태다.
 - ADR 0047(실계좌, 주문마다 승인)이 열렸으므로 ADR 0045의 재검토 조건에 해당한다. 특히 재부팅 뒤 로그인 전까지 보호 주문(ADR 0044) 감시가 멈추는 문제를 다시 본다.
+
+## 8. 로컬 LLM (ADR 0062, 설치 전 — 계획)
+
+장 뒤 텍스트 처리(뉴스 2단계 분류, 희석 공시 JSON 추출, 영문 공시 한국어 요약)를 위한 보조 경로다. 검토 결과와 이유는 [ADR 0062](../decisions/0062-mini-pc-local-llm.md)에 있다. 주문 판단·실행 경로에는 쓰지 않는다.
+
+**아직 설치하지 않는다.** 다음이 모두 갖춰져야 한다: 모델 배정 회신이 ADR 0062에 적히고 사용자가 확정함, RAM 32GB 증설과 `free -h` 확인, 2TB SSD `/data` 마운트, BIOS 내장 GPU 고정 배정 확인(6절). 장중(뉴욕 04:00~20:00)에는 설치·다운로드·모델 로드·측정을 하지 않는다. 수집기와 실행기는 멈추거나 재시작하지 않는다.
+
+아래 명령은 sudo가 필요하므로 **사용자가 미니PC 터미널(SSH 가능)에서** 실행한다. `<모델>`은 확정된 모델 태그로 바꾼다.
+
+### 8.0 설치 전 확인
+
+```bash
+free -h; df -h /data; TZ=America/New_York date
+```
+
+- `free -h`의 total이 약 26GiB(BIOS 고정 배정 6GB를 둔 경우) 이상, `/data`가 2TB 디스크, 뉴욕 시각이 20:15~03:30(또는 주말)이어야 한다.
+- 남은 gdm 로그인 화면 세션(`loginctl list-sessions`의 gdm `c2`~)은 하나에 약 240MiB씩 쓴다(2026-12-02, 6개). 증설 재부팅 때 사라진다.
+
+### 8.1 런타임 설치
+
+```bash
+curl -fsSL https://ollama.com/download/ollama-linux-amd64.tar.zst | sudo tar x -C /usr
+```
+
+```bash
+sudo useradd -r -s /bin/false -U -m -d /usr/share/ollama ollama && sudo usermod -a -G render,video ollama
+```
+
+```bash
+sudo install -d -o ollama -g ollama -m 750 /data/ollama /data/ollama/models
+```
+
+- `kwlee`는 `ollama` 그룹에 넣지 않는다(모델 폴더는 서비스만 쓴다). CLI는 API로 붙으므로 그룹이 필요 없다.
+- ROCm 압축본(`ollama-linux-amd64-rocm.tar.zst`)은 받지 않는다. 780M(gfx1103)은 지원 표에 없다(ADR 0062).
+
+### 8.2 서비스·상한·시간 창
+
+서비스 유닛(공식 문서 기준, enable하지 않는다):
+
+```bash
+sudo tee /etc/systemd/system/ollama.service >/dev/null <<'UNIT'
+[Unit]
+Description=Ollama Service (SIW after-hours only, ADR 0062)
+After=network-online.target
+
+[Service]
+ExecCondition=/usr/local/libexec/siw-ollama-window-check
+ExecStart=/usr/bin/ollama serve
+User=ollama
+Group=ollama
+Restart=on-failure
+RestartSec=10
+Environment="PATH=/usr/local/bin:/usr/bin:/bin"
+UNIT
+```
+
+상한과 환경(drop-in). `MemoryHigh`·`MemoryMax`는 `free -h` total − 8GiB를 넘지 않게 맞춘다(아래는 total 26GiB 기준):
+
+```bash
+sudo mkdir -p /etc/systemd/system/ollama.service.d && sudo tee /etc/systemd/system/ollama.service.d/siw-limits.conf >/dev/null <<'UNIT'
+[Service]
+Environment="OLLAMA_HOST=127.0.0.1:11434"
+Environment="OLLAMA_MODELS=/data/ollama/models"
+Environment="OLLAMA_NO_CLOUD=1"
+Environment="OLLAMA_MAX_LOADED_MODELS=1"
+Environment="OLLAMA_NUM_PARALLEL=1"
+Environment="OLLAMA_CONTEXT_LENGTH=8192"
+Environment="OLLAMA_KEEP_ALIVE=10m"
+MemoryHigh=16G
+MemoryMax=18G
+MemorySwapMax=0
+OOMScoreAdjust=900
+CPUQuota=1000%
+CPUWeight=20
+Nice=15
+IOWeight=20
+IOSchedulingClass=idle
+UNIT
+```
+
+시간 창 확인 스크립트. 뉴욕 월~금 03:30~20:15면 시작을 거부한다:
+
+```bash
+sudo install -d /usr/local/libexec && sudo tee /usr/local/libexec/siw-ollama-window-check >/dev/null <<'SH'
+#!/bin/sh
+# ADR 0062: refuse to start during the collector window (New York Mon-Fri 03:30-20:15).
+dow=$(TZ=America/New_York date +%u)
+hm=$(TZ=America/New_York date +%H%M)
+if [ "$dow" -le 5 ] && [ "$hm" -ge 330 ] && [ "$hm" -lt 2015 ]; then
+  echo "siw-ollama: market-hours window (New York $hm, day $dow), refusing to start" >&2
+  exit 1
+fi
+exit 0
+SH
+sudo chmod 755 /usr/local/libexec/siw-ollama-window-check
+```
+
+켜고 끄는 타이머:
+
+```bash
+sudo tee /etc/systemd/system/siw-ollama-start.timer >/dev/null <<'UNIT'
+[Unit]
+Description=Start Ollama after US extended hours (ADR 0062)
+
+[Timer]
+OnCalendar=*-*-* 20:15 America/New_York
+Unit=ollama.service
+
+[Install]
+WantedBy=timers.target
+UNIT
+sudo tee /etc/systemd/system/siw-ollama-stop.service >/dev/null <<'UNIT'
+[Unit]
+Description=Stop Ollama before US premarket collectors (ADR 0062)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl stop ollama.service
+UNIT
+sudo tee /etc/systemd/system/siw-ollama-stop.timer >/dev/null <<'UNIT'
+[Unit]
+Description=Stop Ollama at 03:30 New York (ADR 0062)
+
+[Timer]
+OnCalendar=*-*-* 03:30 America/New_York
+Unit=siw-ollama-stop.service
+
+[Install]
+WantedBy=timers.target
+UNIT
+```
+
+```bash
+sudo systemctl daemon-reload && sudo systemctl enable --now siw-ollama-start.timer siw-ollama-stop.timer && systemctl list-timers 'siw-ollama-*' --no-pager
+```
+
+확인:
+
+- `systemctl is-enabled ollama.service`가 `disabled`여야 한다(부팅 때 저절로 뜨지 않음).
+- `ExecCondition`이라 장중에는 실패가 아니라 "조건 불충족"으로 건너뛴다(`Restart=`가 되풀이하지 않는다).
+- 장중에 `sudo systemctl start ollama.service`가 서비스를 띄우지 않고 `journalctl -u ollama -n 5`에 `refusing to start`가 남아야 한다(장중 확인은 가벼운 조회라 해도 된다).
+- `ss -ltnp | grep 11434`가 `127.0.0.1:11434`만 보여야 한다.
+
+### 8.3 모델 받기와 GPU 확인 (장 밖)
+
+```bash
+sudo systemctl start ollama.service && ollama pull <모델> && ollama run <모델> --verbose "Say OK."
+```
+
+```bash
+ollama ps
+```
+
+- PROCESSOR 칸이 `100% GPU`면 Vulkan, `100% CPU`면 CPU다. 결과를 5절 표에 적는다.
+- CPU만으로 비교할 때는 drop-in에 `Environment="OLLAMA_VULKAN=0"`을 더해 `daemon-reload` 뒤 재시작한다.
+
+### 8.4 측정 (장 밖, ADR 0062 6절)
+
+공개 예시(뉴스 기사, S-1·424B·8-K 발췌)를 하나씩 API로 보내고 응답의 `prompt_eval_count`·`prompt_eval_duration`·`eval_count`·`eval_duration`으로 입력·출력 속도를 계산한다(시간 단위는 나노초).
+
+```bash
+curl -s http://127.0.0.1:11434/api/generate -d '{"model":"<모델>","prompt":"<예시>","stream":false}' | python3 -c 'import json,sys; r=json.load(sys.stdin); print(r["prompt_eval_count"]/r["prompt_eval_duration"]*1e9, r["eval_count"]/r["eval_duration"]*1e9)'
+```
+
+같이 본다:
+
+- `systemctl show ollama.service -p MemoryPeak`, `cat /sys/class/drm/card1/device/mem_info_gtt_used /sys/class/drm/card1/device/mem_info_vram_used`, `free -h`. Vulkan에서 GTT는 cgroup 상한에 안 잡힐 수 있다(ADR 0062).
+- SIW 서비스: `systemctl --user show com.pensivetraveler.siw.collector.watch-condition.service com.pensivetraveler.siw.collector.watch-halts.service com.pensivetraveler.siw.agent.runner.service -p NRestarts -p MemoryCurrent`. 측정 전후 `NRestarts`가 같아야 한다.
+- 다음 장 세션 뒤 4a절 4번의 `export-condition`으로 기록에 빈틈이 없는지 본다.
+
+### 8.5 되돌리기
+
+```bash
+sudo systemctl disable --now siw-ollama-start.timer siw-ollama-stop.timer && sudo systemctl stop ollama.service
+```
+
+```bash
+sudo rm -f /etc/systemd/system/ollama.service /etc/systemd/system/siw-ollama-start.timer /etc/systemd/system/siw-ollama-stop.timer /etc/systemd/system/siw-ollama-stop.service /usr/local/libexec/siw-ollama-window-check && sudo rm -rf /etc/systemd/system/ollama.service.d && sudo systemctl daemon-reload
+```
+
+```bash
+sudo rm -f /usr/bin/ollama && sudo rm -rf /usr/lib/ollama && sudo userdel ollama; sudo groupdel ollama; sudo rm -rf /usr/share/ollama
+```
+
+모델까지 지우려면 `sudo rm -rf /data/ollama`. 공식 문서의 `$(which ollama | tr 'bin' 'lib')`는 글자 단위 치환이라 쓰지 않고 경로를 직접 적었다. SIW 사용자 서비스와 `~/stock-intelligence`는 건드리지 않는다.
