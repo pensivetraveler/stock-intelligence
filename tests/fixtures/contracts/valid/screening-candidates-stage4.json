@@ -6,6 +6,14 @@
   "selection_noon_utc": "2026-11-06T17:00:00.000Z",
   "condition_name": "SIW_당일급등주",
   "recorded": true,
+  "record_source": {
+    "origin": "local",
+    "device": "this_mac",
+    "snapshot_at_utc": null,
+    "pulled_at_utc": null,
+    "age_seconds": null,
+    "also_recorded_in": []
+  },
   "watch_coverage": {
     "watches": 1,
     "interrupted": 1,

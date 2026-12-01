@@ -203,7 +203,7 @@ CI의 `agent-linux` 작업(`.github/workflows/ci.yml`)과 같은 구성이다. �
    - SSH 명령 한 줄로 부르면 로그인 셸이 아니어서 `uv`가 PATH에 없다(`uv: command not found`). 그때는 `~/.local/bin/uv`로 부른다.
    - 기록 DB는 `data/screeners/kiwoom_condition_watch.sqlite3`(`watches`·`watch_events`·`entry_quotes`)와 `data/screeners/sip_status_watch.sqlite3`(`listens`·`status_changes`)다. 직접 들여다볼 때는 `sqlite3.connect("file:<경로>?mode=ro", uri=True)`처럼 읽기 전용으로 연다. 경로를 틀리게 주면 일반 연결은 빈 파일을 새로 만든다.
 
-5. 정상이면 Mac의 LaunchAgent plist를 지운다(`~/Library/LaunchAgents/com.siw.collector.watch-*.plist`). Mac Research로 기록을 가져오는 경로는 ADR 0059 2단계다. 그때까지 Mac 화면에는 미니PC 기록이 보이지 않는다.
+5. 정상이면 Mac의 LaunchAgent plist를 지운다(`~/Library/LaunchAgents/com.siw.collector.watch-*.plist`). Mac 화면에서 미니PC 기록을 보려면 아래 4b절로 사본을 받는다.
 
 **되돌리기:** 미니PC에서 `uv run python -m services.collector.systemd uninstall`을 실행하고, Mac에서 막은 것을 풀고 다시 올린다.
 
@@ -214,6 +214,19 @@ launchctl enable gui/$(id -u)/com.siw.collector.watch-condition; launchctl enabl
 ```bash
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.siw.collector.watch-condition.plist; launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.siw.collector.watch-halts.plist
 ```
+
+## 4b. 미니PC 기록을 Mac으로 받기 (ADR 0059 2단계)
+
+Mac 저장소에서 실행한다. 미니PC의 수집기는 멈추지 않는다. 미니PC에서는 기록을 읽기 전용으로 열어 임시 백업을 만들고, 받은 뒤 지운다.
+
+```bash
+uv run python -m services.collector.pull_records --host 192.168.0.113 --data-dir data
+```
+
+- 사본은 `data/screeners/pulled/mini-pc/`에 생기고 `pull.json`에 받은 시각과 백업한 시각이 남는다. Mac의 원래 `data/screeners/*.sqlite3`(2026-11-27까지 Mac 기록)는 그대로 둔다.
+- 종료 코드 0은 두 파일 모두 받음, 1은 하나라도 실패(출력 `errors`), 2는 인자 오류. sha256이나 `integrity_check`가 맞지 않으면 그 파일은 이전 사본을 그대로 둔다.
+- Mac API는 세션마다 기록이 있는 파일 하나를 읽는다. 후보 패널의 "기록: mini-pc 사본, … 기준, N분 전" 줄과 빈틈 "미니PC에서 아직 받지 않음"으로 사본이 얼마나 오래됐는지 본다. 장중에 최신으로 보려면 다시 받는다.
+- 주기적으로 받는 설정(launchd)은 아직 없다. 넣기 전에 사용자 확인을 받는다.
 
 ## 5. 실기기 확인표 (ADR 0045 미검증 항목)
 

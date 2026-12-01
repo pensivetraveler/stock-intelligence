@@ -22,7 +22,7 @@ from services.api.journal_routes import ErrorResponse
 from services.backtest.data import GetBars
 from services.market_data.calendar import NEW_YORK, UsEquityCalendar
 from services.market_data.provider import MarketDataError
-from services.screening.candidates import read_watched, utc_text, watch_path
+from services.screening.candidates import read_condition, utc_text
 from services.screening.dilution import (
     CHECK_VERSION as DILUTION_VERSION,
 )
@@ -211,7 +211,7 @@ def register_screening_routes(
         cutoff = min(now, window.post_close_utc)
         if as_of is not None:
             cutoff = min(cutoff, as_of)
-        watched = read_watched(watch_path(root), window, cutoff, CONDITION_NAME, now=now)
+        watched, source = read_condition(root, window, cutoff, CONDITION_NAME, now=now)
         latest = screening.latest(window.session_date)
         # Stage 2 (ADR 0057 §2): each candidate's verdict from its news checks. A news
         # check made after an `as_of` cut is not hidden here: the verdict says its cutoff.
@@ -269,6 +269,8 @@ def register_screening_routes(
             ),
             "condition_name": CONDITION_NAME,
             "recorded": watched.recorded,
+            # Which machine's record this is and how old a pulled copy is (ADR 0059 §2).
+            "record_source": source.document(now),
             "watch_coverage": {
                 "watches": coverage.watches,
                 "interrupted": coverage.interrupted,
@@ -352,8 +354,8 @@ def register_screening_routes(
                 request, 422, "unknown_symbol", f"{symbol} is not in the app's symbol list"
             )
         now = clock()
-        watched = read_watched(
-            watch_path(root), window, min(now, window.post_close_utc), CONDITION_NAME
+        watched, _source = read_condition(
+            root, window, min(now, window.post_close_utc), CONDITION_NAME
         )
         seen = next((item for item in watched.symbols if item.symbol == symbol), None)
         if seen is None:

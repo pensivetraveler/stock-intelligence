@@ -938,6 +938,12 @@ const en = {
   "candidates.gap.between_watches": "between watches",
   "candidates.gap.not_recording": "not recording",
   "candidates.gap.no_record": "no record",
+  "candidates.gap.not_pulled": "not pulled from the mini PC yet",
+  "candidates.source.pulled":
+    "Record: copy from {device}, as of {time} (New York), {age} old.",
+  "candidates.source.local": "Record: this Mac's own file.",
+  "candidates.source.also":
+    "{list} also holds this session's record; only the file above was read.",
   "candidates.noonCut": "Only up to noon (12:00 New York)",
   "candidates.afterNoon": "Entered after noon (New York)",
   "candidates.entryUnknown":
@@ -3209,6 +3215,12 @@ const ko: Record<MessageKey, string> = {
   "candidates.gap.between_watches": "구독 사이",
   "candidates.gap.not_recording": "기록 안 함",
   "candidates.gap.no_record": "기록 없음",
+  "candidates.gap.not_pulled": "미니PC에서 아직 받지 않음",
+  "candidates.source.pulled":
+    "기록: {device} 사본, {time}(뉴욕) 기준, {age} 전.",
+  "candidates.source.local": "기록: 이 Mac의 파일.",
+  "candidates.source.also":
+    "{list}에도 이 세션 기록이 있습니다. 위 파일만 읽었습니다.",
   "candidates.noonCut": "정오(뉴욕 12:00)까지만",
   "candidates.afterNoon": "정오(뉴욕) 이후 편입",
   "candidates.entryUnknown":

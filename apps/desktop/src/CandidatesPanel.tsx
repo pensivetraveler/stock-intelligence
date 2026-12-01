@@ -320,6 +320,15 @@ function dollarsText(value: string | null | undefined): string {
 }
 
 /** HH:MM in New York, where the condition and the session live. */
+/** "42s", "17m", "3h 5m": how old a pulled copy is. */
+function ageText(seconds: number | null): string {
+  if (seconds === null) return "—";
+  if (seconds < 60) return `${Math.round(seconds)}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m`;
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
 function newYorkTime(utc: string): string {
   return new Date(utc).toLocaleTimeString("en-GB", {
     timeZone: "America/New_York",
@@ -499,6 +508,8 @@ export function CandidatesPanel({
     (item) => item.listing !== null,
   );
   const coverage = document?.watch_coverage;
+  // Which machine's record this is (ADR 0059 §2); a pulled copy says how old it is.
+  const source = document?.record_source;
   // Only symbols from the condition record have an entry to look before.
   const fromCondition = (document?.candidates ?? []).filter(
     (item) => item.listing !== null && item.sources.includes("condition"),
@@ -602,6 +613,26 @@ export function CandidatesPanel({
               })
             : t("candidates.noRecord", { date: document.session_date })}
         </p>
+      ) : null}
+      {source?.origin ? (
+        <p className="workspace-note status-line">
+          {source.origin === "pulled"
+            ? t("candidates.source.pulled", {
+                device: source.device ?? "",
+                time: source.snapshot_at_utc
+                  ? newYorkTime(source.snapshot_at_utc)
+                  : "—",
+                age: ageText(source.age_seconds),
+              })
+            : t("candidates.source.local")}
+        </p>
+      ) : null}
+      {source && source.also_recorded_in.length > 0 ? (
+        <Notice tone="caution" role="alert">
+          {t("candidates.source.also", {
+            list: source.also_recorded_in.map((item) => item.device).join(", "),
+          })}
+        </Notice>
       ) : null}
       {coverage && coverage.gaps.length > 0 ? (
         <Notice tone="caution" role="alert">

@@ -7677,6 +7677,31 @@ export interface ScreeningCandidates {
    */
   recorded: boolean;
   /**
+   * ADR 0059 §2: which machine's condition record was read. One file per session, never merged: this Mac's own (`local`) or a read-only copy pulled from the mini PC (`pulled`). A copy is read only up to its snapshot; the rest of the window is a `not_pulled` gap.
+   */
+  record_source: {
+    origin: "local" | "pulled" | null;
+    device: string | null;
+    /**
+     * When the source was backed up on its machine; null for this Mac's own file.
+     */
+    snapshot_at_utc: null | UtcTimestamp;
+    pulled_at_utc: null | UtcTimestamp;
+    /**
+     * How long before this response the copy was made.
+     */
+    age_seconds: number | null;
+    /**
+     * Other files that also hold this session's record; they were not read.
+     *
+     * @maxItems 50
+     */
+    also_recorded_in: {
+      origin: "local" | "pulled";
+      device: string;
+    }[];
+  };
+  /**
    * How much of the session window the record covers, so a gap is not read as a quiet list.
    */
   watch_coverage: {
@@ -7697,7 +7722,8 @@ export interface ScreeningCandidates {
         | "before_first_watch"
         | "between_watches"
         | "not_recording"
-        | "no_record";
+        | "no_record"
+        | "not_pulled";
       /**
        * Why the watch before the gap ended (renewed, stopped, interrupted, unclosed, an error).
        */

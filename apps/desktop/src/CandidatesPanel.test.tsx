@@ -40,6 +40,14 @@ function candidates(
     selection_noon_utc: "2026-11-09T17:00:00.000Z",
     condition_name: "SIW_당일급등주",
     recorded: true,
+    record_source: {
+      origin: "local",
+      device: "this_mac",
+      snapshot_at_utc: null,
+      pulled_at_utc: null,
+      age_seconds: null,
+      also_recorded_in: [],
+    },
     watch_coverage: {
       watches: 2,
       interrupted: 0,
@@ -324,6 +332,42 @@ describe("CandidatesPanel", () => {
     expect(
       screen.getByLabelText("ZZZQ Information (stage 4)").textContent,
     ).toBe("Not run (stage 2)");
+  });
+
+  it("says which machine's record it read and how old a pulled copy is", async () => {
+    const pulled = {
+      ...candidates(),
+      record_source: {
+        origin: "pulled" as const,
+        device: "mini-pc",
+        snapshot_at_utc: "2026-11-09T15:00:00.000Z",
+        pulled_at_utc: "2026-11-09T15:00:05.000Z",
+        age_seconds: 1830,
+        also_recorded_in: [{ origin: "local" as const, device: "this_mac" }],
+      },
+      watch_coverage: {
+        ...candidates().watch_coverage,
+        open_now: false,
+        gaps: [
+          {
+            from_utc: "2026-11-09T15:00:00.000Z",
+            to_utc: "2026-11-09T15:30:00.000Z",
+            reason: "not_pulled" as const,
+            previous_end: null,
+          },
+        ],
+      },
+    };
+    const api = {
+      candidates: vi.fn(() => Promise.resolve(pulled)),
+      check: vi.fn(),
+      ...unused(),
+    } as ScreeningApi;
+    render(<CandidatesPanel api={api} onPick={vi.fn()} />);
+    await screen.findByText(/copy from mini-pc, as of 10:00/);
+    screen.getByText(/30m old/);
+    screen.getByText(/not pulled from the mini PC yet/);
+    screen.getByText(/this_mac also holds this session's record/);
   });
 
   it("says when there is no condition record and adds a ticker", async () => {
