@@ -226,7 +226,14 @@ uv run python -m services.collector.pull_records --host 192.168.0.113 --data-dir
 - 사본은 `data/screeners/pulled/mini-pc/`에 생기고 `pull.json`에 받은 시각과 백업한 시각이 남는다. Mac의 원래 `data/screeners/*.sqlite3`(2026-11-27까지 Mac 기록)는 그대로 둔다.
 - 종료 코드 0은 두 파일 모두 받음, 1은 하나라도 실패(출력 `errors`), 2는 인자 오류. sha256이나 `integrity_check`가 맞지 않으면 그 파일은 이전 사본을 그대로 둔다.
 - Mac API는 세션마다 기록이 있는 파일 하나를 읽는다. 후보 패널의 "기록: mini-pc 사본, … 기준, N분 전" 줄과 빈틈 "미니PC에서 아직 받지 않음"으로 사본이 얼마나 오래됐는지 본다. 장중에 최신으로 보려면 다시 받는다.
-- 주기적으로 받는 설정(launchd)은 아직 없다. 넣기 전에 사용자 확인을 받는다.
+- **주기적으로 받기(LaunchAgent `com.siw.collector.pull-records`, 2026-12-01 사용자 결정 "설치해"):** 상주 API와 같은 배포본에서 설치한다. 로그인할 때 한 번, 그 뒤 5분(`--interval`, 최소 60초)마다 받는다. 앞 실행이 끝나기 전에는 다음 실행이 시작되지 않는다. plist에는 배포본·Python·데이터 폴더·호스트만 있고 키는 없다. SSH 키는 암호 없는 `~/.ssh/id_ed25519`를 쓴다.
+
+  ```bash
+  cd ~/.local/share/siw/collector-app && .venv/bin/python -m services.collector.launchd install --host 192.168.0.113 --data-dir /Users/kwlee/Programming/Projects-AI/stock_intelligence_workstation_codex_starter_v1_5/data
+  ```
+
+  - 확인: `.venv/bin/python -m services.collector.launchd status`(`runs`·`last exit code`), 로그 `~/Library/Logs/siw/pull-records.log`. 설치 전 내용은 `print`로 본다.
+  - 멈추기: `.venv/bin/python -m services.collector.launchd uninstall`(plist를 지운다). 미니PC가 꺼져 있으면 실행마다 종료 코드 1로 끝나고 이전 사본이 남는다.
 
 ## 5. 실기기 확인표 (ADR 0045 미검증 항목)
 

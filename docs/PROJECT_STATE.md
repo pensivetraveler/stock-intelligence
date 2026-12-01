@@ -3712,6 +3712,12 @@
   - `mac`은 현재가 × 주식 수(천 달러)이고, 모두 10억 달러 이하다.
 - **남은 것:** 화면 값과 열 배 다른 이유(사용자가 영웅문Global 화면으로 확인), 키움이 SIP보다 적게 세는 체결의 종류.
 
+## 미니PC 기록 주기 받기 LaunchAgent — 2026-12-01 (mondash #448)
+
+- **사용자 결정:** "설치해"(SIW 운영 인프라 세션). ADR 0059 2단계의 받기를 주기 실행으로 바꾼다.
+- **변경:** `python -m services.collector.launchd install|uninstall|status|print --host <미니PC> --data-dir <절대 경로>`. LaunchAgent `com.siw.collector.pull-records`가 `services.collector.pull_records`를 로그인 때와 `StartInterval`(기본 300초, 최소 60초)마다 실행한다. `KeepAlive`와 환경 변수는 없다. 로그는 `~/Library/Logs/siw/pull-records.log`. 런북 4b절·ADR 0059에 적었다.
+- **시험:** `tests/collector/test_launchd.py`(plist 내용, 설치·해제·상태, 인자 검사; launchctl은 가짜).
+
 ## 미니PC 로컬 LLM 검토·설치 계획 — 2026-12-02 (ADR 0062, mondash #447)
 
 - **요청:** SIW 운영 인프라 세션(사용자 12-01 지시). 사용자 후보 문서(Gemma 4 26B-A4B / gpt-oss-20b / Qwen3.6-35B-A3B, 실측 없음)를 미니PC 실제 상태와 대조하고 설치 계획을 세운다. 코드 변경 없음.
