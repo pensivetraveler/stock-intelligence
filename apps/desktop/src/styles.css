@@ -5580,3 +5580,67 @@ details.ledger tbody > tr:only-child > td[colspan] {
   white-space: normal;
   word-break: keep-all;
 }
+
+/* 날짜별 후보(대시보드 451): 왼쪽 날짜 목록, 오른쪽 그날 후보 패널 */
+.cd-body {
+  display: grid;
+  grid-template-columns: minmax(140px, 170px) minmax(0, 1fr);
+  gap: 12px;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  padding: 0 12px 12px;
+}
+
+.cd-stage5 {
+  margin: 0;
+  padding: 0 12px 8px;
+}
+
+.cd-days {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  overflow: auto;
+}
+
+.cd-days h3 {
+  margin: 8px 0 0;
+  font-size: var(--siw-font-size-sm);
+  color: var(--siw-ink-dim);
+}
+
+.cd-days ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cd-day {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  text-align: left;
+}
+
+.cd-day[aria-pressed="true"] {
+  border-color: var(--siw-accent);
+  background: var(--siw-selected);
+}
+
+.cd-body > .research-panel {
+  min-height: 0;
+  overflow: auto;
+}
+
+@media (max-width: 900px) {
+  .cd-body {
+    grid-template-columns: minmax(0, 1fr);
+    overflow: auto;
+  }
+}
