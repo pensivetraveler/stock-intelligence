@@ -93,6 +93,7 @@ export type StockIntelligenceWorkstationContractsV01 =
   | BrokerConditionList
   | BrokerConditionResult
   | ScreeningCandidates
+  | ScreeningSessions
   | ScreeningCheck
   | ScreeningFlowWatch;
 export type SchemaVersion = "0.1";
@@ -11793,6 +11794,34 @@ export interface ScreeningStage4 {
         string,
         string,
       ];
+}
+/**
+ * 대시보드 451: US sessions with a screening record, newest first — a condition watch (ADR 0051) in this Mac's record or a pulled copy (ADR 0059 §2) overlapping the session window, a symbol the user added, or a stored check. No session after latest_session_date (today's, or the latest before today, in New York). Lists days only; each day is read with GET /v1/screening/candidates?session_date=. Not an order.
+ */
+export interface ScreeningSessions {
+  kind: "screening_sessions";
+  schema_version: SchemaVersion;
+  condition_name: string;
+  latest_session_date: string | null;
+  created_at_utc: UtcTimestamp;
+  /**
+   * @maxItems 500
+   */
+  sessions: {
+    session_date: string;
+    /**
+     * @minItems 1
+     * @maxItems 3
+     */
+    sources:
+      | ["condition" | "manual" | "checks"]
+      | ["condition" | "manual" | "checks", "condition" | "manual" | "checks"]
+      | [
+          "condition" | "manual" | "checks",
+          "condition" | "manual" | "checks",
+          "condition" | "manual" | "checks",
+        ];
+  }[];
 }
 /**
  * ADR 0052: one stored check of one candidate. `result` depends on `check`; for `entry` it holds the last closed daily bar, the bars used and every simple condition with the values it compared. Stored results are only added, never changed.

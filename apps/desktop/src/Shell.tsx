@@ -16,6 +16,7 @@ import {
   AccountIcon,
   AgentIcon,
   BacktestIcon,
+  CalendarIcon,
   QuoteIcon,
   ScreenerIcon,
   SettingsIcon,
@@ -28,6 +29,7 @@ export type NavItemId =
   | "watchlist"
   | "symbol"
   | "discover"
+  | "candidateDays"
   | "ledger"
   | "notes"
   | "tradeReview"
@@ -65,6 +67,12 @@ const GROUPS: { label: MessageKey; items: NavItem[] }[] = [
         label: "panel.discover",
         Icon: ScreenerIcon,
         keys: "⌘2",
+      },
+      {
+        id: "candidateDays",
+        label: "panel.candidateDays",
+        Icon: CalendarIcon,
+        work: true,
       },
     ],
   },

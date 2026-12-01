@@ -13,7 +13,7 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -34,12 +34,16 @@ from services.screening.dilution import (
 )
 from services.screening.material import stage2_by_symbol, stage2_verdict
 from services.screening.momentum import momentum_check
+from services.screening.session_dates import recorded_sessions
 from services.screening.stage4 import stage4_by_symbol
 from services.screening.store import CheckNotFoundError, ScreeningStore
 
 CONDITION_NAME = "SIW_당일급등주"
 SYMBOL = re.compile(r"^[A-Z][A-Z0-9.]{0,9}$")
 MAX_DAYS_BACK = 10
+#: Sessions `GET /v1/screening/sessions` lists by default and at most.
+SESSIONS_DEFAULT = 120
+SESSIONS_MAX = 500
 # A rules-only analysis with SEC files cached takes 4-7 s; longer ones are picked up later.
 DILUTION_WAIT_SECONDS = 15.0
 #: Result keys a refresh keeps from the waiting check (the stage 4 request, ADR 0057 §4).
@@ -319,6 +323,31 @@ def register_screening_routes(
         if window is None:
             return bad_date(request)
         return respond(candidates_document(window, as_of))
+
+    @application.get("/v1/screening/sessions", response_model=None)
+    def sessions(
+        request: Request, limit: int = Query(SESSIONS_DEFAULT, ge=1, le=SESSIONS_MAX)
+    ) -> Response:
+        """Sessions with a screening record (condition record, added symbol or stored
+        check), newest first, none after today's. Each day is read with
+        `GET /v1/screening/candidates?session_date=`."""
+        screening, root = store(), data_dir()
+        if screening is None or root is None:
+            return unavailable(request)
+        latest = session_window(None)
+        latest_date = None if latest is None else latest.session_date
+        return respond(
+            {
+                "kind": "screening_sessions",
+                "schema_version": "0.1",
+                "condition_name": CONDITION_NAME,
+                "latest_session_date": None if latest_date is None else latest_date.isoformat(),
+                "created_at_utc": utc_text(clock()),
+                "sessions": recorded_sessions(
+                    root, screening, CONDITION_NAME, calendar, latest_date, limit
+                ),
+            }
+        )
 
     @application.post("/v1/screening/candidates", response_model=None)
     def add_candidate(request: Request, body: CandidateRequest) -> Response:

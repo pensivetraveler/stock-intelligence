@@ -1,0 +1,115 @@
+"""Sessions with a screening record (대시보드 451): `GET /v1/screening/sessions`."""
+
+from __future__ import annotations
+
+import json
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from packages.contracts.validator import validate_document
+from services.api.main import _error_response
+from services.api.screening_routes import register_screening_routes
+from services.collector.condition_watch import ConditionWatchStore
+from services.market_data.broker_common import instrument_listing
+from services.screening.record_copies import CONDITION_FILE
+from services.screening.session_dates import condition_dates, watch_spans
+from services.screening.store import ScreeningStore
+from tests.backtest.test_backtest_api import synthetic_bars
+from tests.screening.test_record_copies import NEXT, pulled_watch, write_manifest
+from tests.screening.test_screening import CALENDAR, CONDITION, record
+
+FIXTURE = Path("tests/fixtures/contracts/valid/screening-sessions.json")
+
+
+def check(session_date: str, symbol: str = "AAPL") -> dict[str, Any]:
+    return {
+        "session_date": session_date,
+        "symbol": symbol,
+        "check": "news",
+        "status": "done",
+        "cutoff_utc": "2026-11-03T15:00:00.000Z",
+        "created_at_utc": "2026-11-03T15:00:00.000Z",
+    }
+
+
+def client_for(tmp_path: Path, screening: ScreeningStore | None, now: datetime) -> TestClient:
+    def listing_for(symbol: str) -> dict[str, Any] | None:
+        return instrument_listing(symbol, "XNAS", "test", "test-r1", "test")
+
+    app = FastAPI()
+    register_screening_routes(
+        app,
+        store=lambda: screening,
+        data_dir=lambda: tmp_path,
+        listing_for=listing_for,
+        get_bars=lambda: synthetic_bars,
+        error_response=_error_response,
+        clock=lambda: now,
+    )
+    return TestClient(app)
+
+
+def test_sessions_lists_every_source_newest_first(tmp_path: Path) -> None:
+    # This Mac's own record on Monday 11-09, a pulled copy on Tuesday 11-10.
+    record(tmp_path)
+    start = NEXT.pre_open_utc + timedelta(minutes=1)
+    pulled_watch(tmp_path, start)
+    write_manifest(tmp_path, {CONDITION_FILE: start + timedelta(minutes=60)})
+    now = datetime(2026, 11, 11, 15, 0, tzinfo=timezone.utc)  # Wednesday 10:00 ET
+    screening = ScreeningStore(tmp_path / "screening.sqlite3", lambda: now)
+    screening.add_manual(date(2026, 11, 5), "TSLA")
+    screening.add_manual(date(2026, 11, 9), "TSLA")
+    screening.add_check(check("2026-11-03"))
+    # After today's session (a stray future row) and a weekend day: never listed.
+    screening.add_manual(date(2026, 11, 12), "LATER")
+    screening.add_check(check("2026-11-07"))
+    with client_for(tmp_path, screening, now) as client:
+        document = client.get("/v1/screening/sessions").json()
+        short = client.get("/v1/screening/sessions?limit=2").json()
+        bad = client.get("/v1/screening/sessions?limit=0")
+    screening.close()
+    validate_document(document)
+    assert document["latest_session_date"] == "2026-11-11"
+    assert document["sessions"] == [
+        {"session_date": "2026-11-10", "sources": ["condition"]},
+        {"session_date": "2026-11-09", "sources": ["condition", "manual"]},
+        {"session_date": "2026-11-05", "sources": ["manual"]},
+        {"session_date": "2026-11-03", "sources": ["checks"]},
+    ]
+    assert [row["session_date"] for row in short["sessions"]] == ["2026-11-10", "2026-11-09"]
+    assert bad.status_code == 422
+
+
+def test_sessions_needs_storage(tmp_path: Path) -> None:
+    now = datetime(2026, 11, 11, 15, 0, tzinfo=timezone.utc)
+    with client_for(tmp_path, None, now) as client:
+        response = client.get("/v1/screening/sessions")
+    assert response.status_code == 503
+
+
+def test_an_open_watch_counts_for_its_renewal_period(tmp_path: Path) -> None:
+    # A watch started 30 minutes before Tuesday's pre-open and never closed (its process
+    # died) holds Tuesday; one closed before Monday's post-close does not reach Tuesday.
+    store = ConditionWatchStore.in_data_dir(tmp_path)
+    store.start(CONDITION, "real", NEXT.pre_open_utc - timedelta(minutes=30), ())
+    store.close()
+    spans = watch_spans(tmp_path / "screeners" / CONDITION_FILE, CONDITION.name)
+    assert len(spans) == 1 and spans[0][1] - spans[0][0] == timedelta(minutes=32)
+    assert condition_dates(tmp_path, CONDITION.name, CALENDAR) == {date(2026, 11, 10)}
+
+
+def test_a_copy_is_cut_at_its_snapshot(tmp_path: Path) -> None:
+    # The copy's watch is still open with events until 200 minutes after start, but the
+    # snapshot was taken before Tuesday's session: it holds nothing of it.
+    start = NEXT.pre_open_utc + timedelta(minutes=1)
+    pulled_watch(tmp_path, start)
+    write_manifest(tmp_path, {CONDITION_FILE: NEXT.pre_open_utc - timedelta(hours=12)})
+    assert condition_dates(tmp_path, CONDITION.name, CALENDAR) == set()
+
+
+def test_fixture_is_a_valid_document() -> None:
+    validate_document(json.loads(FIXTURE.read_text(encoding="utf-8")))

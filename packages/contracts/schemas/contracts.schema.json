@@ -280,6 +280,9 @@
       "$ref": "#/$defs/ScreeningCandidates"
     },
     {
+      "$ref": "#/$defs/ScreeningSessions"
+    },
+    {
       "$ref": "#/$defs/ScreeningCheck"
     },
     {
@@ -12609,6 +12612,63 @@
               },
               "stage4": {
                 "$ref": "#/$defs/ScreeningStage4"
+              }
+            }
+          }
+        }
+      }
+    },
+    "ScreeningSessions": {
+      "description": "대시보드 451: US sessions with a screening record, newest first — a condition watch (ADR 0051) in this Mac's record or a pulled copy (ADR 0059 §2) overlapping the session window, a symbol the user added, or a stored check. No session after latest_session_date (today's, or the latest before today, in New York). Lists days only; each day is read with GET /v1/screening/candidates?session_date=. Not an order.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "schema_version",
+        "condition_name",
+        "latest_session_date",
+        "created_at_utc",
+        "sessions"
+      ],
+      "properties": {
+        "kind": {
+          "const": "screening_sessions"
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "condition_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "latest_session_date": {
+          "type": ["string", "null"],
+          "format": "date"
+        },
+        "created_at_utc": {
+          "$ref": "#/$defs/UtcTimestamp"
+        },
+        "sessions": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["session_date", "sources"],
+            "properties": {
+              "session_date": {
+                "type": "string",
+                "format": "date"
+              },
+              "sources": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 3,
+                "uniqueItems": true,
+                "items": {
+                  "enum": ["condition", "manual", "checks"]
+                }
               }
             }
           }

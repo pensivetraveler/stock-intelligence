@@ -3719,6 +3719,18 @@
 - **변경:** `python -m services.collector.launchd install|uninstall|status|print --host <미니PC> --data-dir <절대 경로>`. LaunchAgent `com.siw.collector.pull-records`가 `services.collector.pull_records`를 로그인 때와 `StartInterval`(기본 300초, 최소 60초)마다 실행한다. `KeepAlive`와 환경 변수는 없다. 로그는 `~/Library/Logs/siw/pull-records.log`. 런북 4b절·ADR 0059에 적었다.
 - **시험:** `tests/collector/test_launchd.py`(plist 내용, 설치·해제·상태, 인자 검사; launchctl은 가짜).
 
+## 날짜별 '오늘의 후보' 페이지 — 2026-12-02 (mondash #451)
+
+- **요청:** SIW 종목 선정 세션 [요청 #sel-hub-6]. 사용자 원문 "오늘의 후보는 각 날짜별로 확인할 수 있는 기능이 필요해. 종목 발굴과 별개로 페이지를 구성해도 좋아." 계획 승인 12-01 "계획대로 진행".
+- **변경:**
+  - API `GET /v1/screening/sessions?limit=`(기본 120, 최대 500): 기록 있는 세션을 최신순으로 준다. 기록 = 조건 기록(Mac 파일·미니PC 사본, 사본은 백업 시각까지, 닫히지 않은 구독은 마지막 이벤트 또는 32분), 직접 추가, 저장된 검사. 오늘(뉴욕) 세션 뒤와 세션 아닌 날은 빼고, 날마다 어느 기록인지(`sources`) 적는다. `services/screening/session_dates.py`, `ScreeningStore.manual_dates()`·`check_dates()`.
+  - 계약 `ScreeningSessions`(`kind: screening_sessions`), fixture valid 1·invalid 1.
+  - 앱: 작업 화면 "날짜별 후보"(`CandidateDaysScreen.tsx`, 사이드바 발굴 묶음). 왼쪽 날짜 목록(오늘 세션·기록 있는 날·다른 거래일 입력), 오른쪽 `CandidatesPanel`(`sessionDate`·`readOnly`·`title` 속성 추가).
+  - 지난 날짜(`readOnly`): 모두 검사·새로 고침·종목 추가·행별 "검사"·다시 보기·LLM 버튼이 없다. 대기 중 검사는 저장된 결과만 연다. 3단계는 한 번만 읽는다(흐름 API가 post_close에서 자름). `as_of`는 정오 전환 때만 보낸다 — 없으면 API가 cutoff를 `min(now, post_close)`로 잡는다.
+- **시험:** `tests/screening/test_session_dates.py`(5개), `CandidateDaysScreen.test.tsx`(3개). `scripts/verify.sh` 결과는 PR에 적는다.
+- **안 한 것:** 5단계 가격대 표시 — 계산 모듈(`price_levels.py`)만 있고 API·계약이 없다. 요청 세션 회신(12-02): 이번 PR에서 빼고 "5단계 가격대: 아직 표시 없음(후속)" 한 줄만 둔다. 5단계 API·계약은 6단계 계약(대시보드 359)과 함께 따로 설계한다.
+- **남은 것:** 상주 API·Research 설치본은 병합·배포 전까지 옛 코드다(배포는 운영 인프라 세션).
+
 ## 미니PC 로컬 LLM 검토·설치 계획 — 2026-12-02 (ADR 0062, mondash #447)
 
 - **요청:** SIW 운영 인프라 세션(사용자 12-01 지시). 사용자 후보 문서(Gemma 4 26B-A4B / gpt-oss-20b / Qwen3.6-35B-A3B, 실측 없음)를 미니PC 실제 상태와 대조하고 설치 계획을 세운다. 코드 변경 없음.
