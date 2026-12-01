@@ -11696,7 +11696,7 @@ export interface ScreeningStage4 {
     cutoff_utc: UtcTimestamp;
     created_at_utc: UtcTimestamp;
     /**
-     * stage4_auto: started by the stage 4 runner once stage 2 passed; user: run from the panel (its result is reused, not run again).
+     * stage4_auto: started by the stage 4 runner (during the session once stage 2 passed, or by the post-close sweep over every candidate); user: run from the panel (its result is reused, not run again).
      */
     requested_by: "stage4_auto" | "user";
     analysis_as_of: string;
@@ -11736,7 +11736,7 @@ export interface ScreeningStage4 {
     cutoff_utc: UtcTimestamp;
     created_at_utc: UtcTimestamp;
     /**
-     * stage4_auto: started by the stage 4 runner once stage 2 passed; user: run from the panel (its result is reused, not run again).
+     * stage4_auto: started by the stage 4 runner (during the session once stage 2 passed, or by the post-close sweep over every candidate); user: run from the panel (its result is reused, not run again).
      */
     requested_by: "stage4_auto" | "user";
     data_until_utc: null | UtcTimestamp;

@@ -14111,7 +14111,7 @@
                 },
                 "requested_by": {
                   "enum": ["stage4_auto", "user"],
-                  "description": "stage4_auto: started by the stage 4 runner once stage 2 passed; user: run from the panel (its result is reused, not run again)."
+                  "description": "stage4_auto: started by the stage 4 runner (during the session once stage 2 passed, or by the post-close sweep over every candidate); user: run from the panel (its result is reused, not run again)."
                 },
                 "analysis_as_of": {
                   "type": "string",
@@ -14200,7 +14200,7 @@
                 },
                 "requested_by": {
                   "enum": ["stage4_auto", "user"],
-                  "description": "stage4_auto: started by the stage 4 runner once stage 2 passed; user: run from the panel (its result is reused, not run again)."
+                  "description": "stage4_auto: started by the stage 4 runner (during the session once stage 2 passed, or by the post-close sweep over every candidate); user: run from the panel (its result is reused, not run again)."
                 },
                 "data_until_utc": {
                   "oneOf": [
@@ -14317,7 +14317,7 @@
     },
     "ScreeningStage4Request": {
       "type": "object",
-      "description": "ADR 0057 §4 (U-c): kept in a check's result when the stage 4 runner started it — who asked, when, and the stage 2 verdict at that time.",
+      "description": "ADR 0057 §4 (U-c): kept in a check's result when the stage 4 runner started it — who asked, when, and the stage 2 verdict at that time. `post_close_sweep` (mondash 450) is the run over every candidate after the session closed, stage 2 excluded ones included.",
       "additionalProperties": false,
       "required": [
         "requested_by",
@@ -14329,13 +14329,14 @@
       ],
       "properties": {
         "requested_by": {
-          "const": "stage4_auto"
+          "enum": ["stage4_auto", "post_close_sweep"],
+          "description": "stage4_auto: during the session, once stage 2 passed; post_close_sweep: after the close, every candidate. The candidates panel shows both as automatic."
         },
         "requested_at_utc": {
           "$ref": "#/$defs/UtcTimestamp"
         },
         "stage2_outcome": {
-          "enum": ["passed"]
+          "enum": ["passed", "excluded_today"]
         },
         "stage2_reason": {
           "type": "string",

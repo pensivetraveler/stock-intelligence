@@ -7,6 +7,7 @@ from the off-exchange test tape, the condition record is written to a temporary 
 from __future__ import annotations
 
 import json
+import shutil
 from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
@@ -32,6 +33,7 @@ from services.screening.store import ScreeningStore
 from tests.screening.test_dilution import Analyzer
 from tests.screening.test_off_exchange import NOW, adapter, friday_and_thursday
 from tests.screening.test_off_exchange_api import shared
+from tests.screening.test_record_copies import copy_folder, write_manifest
 
 CALENDAR = UsEquityCalendar("XNAS")
 WINDOW = CALENDAR.window_for_date(NOW.date())
@@ -275,13 +277,19 @@ def test_no_alpaca_key_skips_check_d_only(setup: Setup) -> None:
     assert report["dilution_asked"] == "PASS"
 
 
-def test_nothing_runs_outside_the_session(setup: Setup) -> None:
+def test_outside_the_session_only_the_post_close_sweep_runs(setup: Setup) -> None:
     assert WINDOW is not None
-    setup.now = WINDOW.post_close_utc + timedelta(minutes=1)
-    assert setup.runner.tick() is None
+    # Before the open: the sweep of the session before, which has no record here.
     setup.now = WINDOW.pre_open_utc - timedelta(minutes=1)
-    assert setup.runner.tick() is None
+    report = setup.runner.tick()
+    assert report is not None and report["sweep"] is True
+    assert report["session_date"] < DAY and report["candidates"] == 0
     assert setup.analyzer.posted == []
+    # After the close: this session's sweep. Check D is not part of it.
+    setup.now = WINDOW.post_close_utc + timedelta(minutes=1)
+    report = setup.runner.tick()
+    assert report is not None and report["session_date"] == DAY
+    assert report["off_exchange_ran"] == [] and setup.kinds("off_exchange") == []
 
 
 def test_an_earlier_view_leaves_out_later_results(setup: Setup) -> None:
@@ -355,3 +363,86 @@ def test_other_errors_are_not_asked_again(setup: Setup) -> None:
     report = setup.runner.tick()
     assert report is not None and report["dilution_retried"] is None
     assert _posted(setup, "PASS") == 1
+
+
+def _after_close(setup: Setup) -> None:
+    assert WINDOW is not None
+    setup.now = WINDOW.post_close_utc + timedelta(minutes=1)
+
+
+def _sweep_until_done(setup: Setup, ticks: int = 10) -> list[dict[str, Any]]:
+    reports = []
+    for _ in range(ticks):
+        report = setup.runner.tick()
+        assert report is not None and report["sweep"] is True
+        reports.append(report)
+        if not report["remaining"]:
+            break
+        setup.now += timedelta(seconds=30)
+    return reports
+
+
+def test_the_post_close_sweep_asks_for_every_candidate(setup: Setup) -> None:
+    # mondash 450: excluded ones too, one analysis at a time, rules only.
+    _after_close(setup)
+    reports = _sweep_until_done(setup)
+    assert [r["dilution_asked"] for r in reports] == ["EXCL", "PASS", "RATE"]
+    assert reports[0]["candidates"] == 3 and reports[0]["unknown_symbol"] == ["ZZZZ"]
+    assert reports[-1]["remaining"] == 0
+    assert all(item["llm"] is False for item in setup.analyzer.posted)
+    by_symbol = {d["symbol"]: d for d in setup.kinds("dilution")}
+    excluded = by_symbol["EXCL"]
+    note = excluded["result"]["stage4"]
+    assert note["requested_by"] == "post_close_sweep"
+    assert note["stage2_outcome"] == "excluded_today"
+    assert WINDOW is not None
+    assert excluded["after_the_fact"] is True
+    assert excluded["cutoff_utc"] == WINDOW.post_close_utc.isoformat(
+        timespec="milliseconds"
+    ).replace("+00:00", "Z")
+    for document in by_symbol.values():
+        validate_document(document)
+    # Nothing is asked twice once every candidate has a result.
+    setup.now += timedelta(minutes=30)
+    assert setup.runner.tick()["dilution_asked"] is None  # type: ignore[index]
+    assert len(setup.analyzer.posted) == 3
+    # The panel shows a sweep result as automatic, with the New York date note.
+    rows = setup.candidates()
+    info = rows["EXCL"]["stage4"]
+    assert info["dilution"]["requested_by"] == "stage4_auto"
+    assert any("뉴욕 날짜" in note for note in info["notes"])
+
+
+def test_the_sweep_keeps_results_and_asks_again_for_failures(setup: Setup) -> None:
+    setup.analyzer.states = ["failed"]
+    setup.runner.tick()  # during the session PASS fails
+    setup.analyzer.states = ["done"]
+    setup.runner.tick()  # RATE is done
+    _after_close(setup)
+    reports = _sweep_until_done(setup)
+    asked = [r["dilution_asked"] for r in reports if r["dilution_asked"]]
+    assert asked == ["EXCL", "PASS"], "RATE's result is kept, PASS's failure asked again"
+    assert [r["dilution_retried"] for r in reports if r["dilution_retried"]] == ["PASS"]
+    assert _posted(setup, "RATE") == 1
+    retried = [d for d in setup.kinds("dilution") if d["symbol"] == "PASS"][-1]
+    assert retried["status"] == "ok"
+    assert retried["result"]["stage4"]["requested_by"] == "post_close_sweep"
+
+
+def test_the_sweep_waits_for_a_copy_that_covers_the_close(setup: Setup) -> None:
+    assert WINDOW is not None
+    # ADR 0059: the session is recorded only in a copy pulled from the mini PC.
+    name = "kiwoom_condition_watch.sqlite3"
+    for suffix in ("", "-wal", "-shm"):
+        source = setup.root / "screeners" / (name + suffix)
+        if source.exists():
+            shutil.move(source, copy_folder(setup.root) / (name + suffix))
+    write_manifest(setup.root, {name: WINDOW.post_close_utc - timedelta(hours=1)})
+    _after_close(setup)
+    report = setup.runner.tick()
+    assert report is not None and report["sweep_waiting"]
+    assert setup.analyzer.posted == []
+    write_manifest(setup.root, {name: WINDOW.post_close_utc + timedelta(minutes=5)})
+    report = setup.runner.tick()
+    assert report is not None and report["sweep_waiting"] is None
+    assert report["dilution_asked"] == "EXCL"

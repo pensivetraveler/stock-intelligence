@@ -19,7 +19,21 @@ the panel) is not run again. An analysis the analyzer reports `failed` (SEC 503/
 its own retries, its time budget, a stopped worker: each says to ask again) is asked for
 again, at most `DILUTION_RETRIES` times a session and `DILUTION_RETRY_AFTER` after the
 failure; any other `error` is not retried by itself. Short interest has no source yet and
-is not asked for. Read-only: nothing is ordered.
+is not asked for.
+
+After the session closes (post_close, 20:00 New York) the same ticks run the post-close
+sweep (mondash 450) until the next session opens: check C for **every** candidate of the
+closed session, whatever stage 2 said (excluded ones and those added by hand included), so a
+late entry or an analysis that failed during the day is not left out. It asks under the same
+rules (one waiting at a time, a settled result is kept, a failure is asked again under
+`DILUTION_RETRIES`), its note says `post_close_sweep`, and it never uses an LLM (decision 91:
+LLM readings are for the weekly review). It starts only once the condition record it reads
+covers the close: a copy pulled from the mini PC (ADR 0059) whose snapshot is older than
+post_close is waited for, not read as the whole day. The analysis is as of the New York date,
+so it can hold filings made after the session's cutoff; the check says `after_the_fact` and
+the candidates show the same date note as for the runs during the session.
+
+Read-only: nothing is ordered.
 """
 
 from __future__ import annotations
@@ -37,7 +51,14 @@ from services.api.screening_routes import SYMBOL, DilutionChecks
 from services.market_data.calendar import NEW_YORK, UsEquityCalendar
 from services.screening.candidates import read_condition, utc_text
 from services.screening.material import stage2_by_symbol, stage2_verdict
-from services.screening.stage4 import pick, request_note, rules_only
+from services.screening.record_copies import choose_condition_record
+from services.screening.stage4 import (
+    REQUESTED_BY_RUNNER,
+    REQUESTED_BY_SWEEP,
+    pick,
+    request_note,
+    rules_only,
+)
 from services.screening.store import ScreeningStore
 from services.screening.structure.service import StructureStore
 from services.screening.structure.sessions import SessionFiller
@@ -52,6 +73,8 @@ DILUTION_RETRIES = 2
 #: ... once this long has passed since it failed, so a busy SEC has time to recover.
 DILUTION_RETRY_AFTER = timedelta(minutes=5)
 OFF_EXCHANGE_PER_TICK = 2
+#: How far back the post-close sweep looks for the session that closed last.
+SWEEP_LOOKBACK_DAYS = 7
 
 
 def session_candidates(
@@ -96,20 +119,31 @@ class Stage4Runner:
         self._retries = dilution_retries
         self._retry_after = dilution_retry_after
         self._calendar = UsEquityCalendar("XNAS")
+        # Session date -> when this process first asked for it in the sweep, to log how long
+        # one night took (mondash 450: candidates x time on the analyzer's single worker).
+        self._sweep_started: dict[str, datetime] = {}
+        self._sweep_done: set[str] = set()
+        self._sweep_waited: set[str] = set()
 
     def _candidates(self, screening: ScreeningStore, root: Path, window: Any) -> list[str]:
         cutoff = min(self._clock(), window.post_close_utc)
         return session_candidates(screening, root, window, cutoff, self._condition_name)
 
     def tick(self, stop: Callable[[], bool] = lambda: False) -> dict[str, Any] | None:
-        """One pass over today's candidates; None outside a session or when unconfigured."""
+        """One pass over today's candidates, or the post-close sweep between sessions.
+
+        None when unconfigured, or between sessions when no closed session is found.
+        """
         screening, root = self._store(), self._data_dir()
         if screening is None or root is None:
             return None
         now = self._clock()
         window = self._calendar.window_for_date(now.astimezone(NEW_YORK).date())
         if window is None or not window.pre_open_utc <= now < window.post_close_utc:
-            return None
+            closed = self._closed_window(now)
+            if closed is None:
+                return None
+            return self._sweep(screening, root, closed, stop)
         day = window.session_date
         verdicts = stage2_by_symbol(screening, day)
         report: dict[str, Any] = {
@@ -135,9 +169,117 @@ class Stage4Runner:
                 continue
             due.append((symbol, str(listing["instrument"]["instrument_id"]), verdict))
         if due:
-            self._dilution_pass(screening, window, due, report, stop)
+            self._dilution_pass(screening, window, due, report, stop, REQUESTED_BY_RUNNER)
             self._off_exchange_pass(screening, window, due, report, stop)
         return report
+
+    def _closed_window(self, now: datetime) -> Any:
+        """The session that closed last, at or before `now`."""
+        day = now.astimezone(NEW_YORK).date()
+        for back in range(SWEEP_LOOKBACK_DAYS + 1):
+            window = self._calendar.window_for_date(day - timedelta(days=back))
+            if window is not None and window.post_close_utc <= now:
+                return window
+        return None
+
+    def _sweep(
+        self, screening: ScreeningStore, root: Path, window: Any, stop: Callable[[], bool]
+    ) -> dict[str, Any]:
+        """The post-close sweep (mondash 450): check C for every candidate of `window`."""
+        day = window.session_date
+        report: dict[str, Any] = {
+            "session_date": day.isoformat(),
+            "sweep": True,
+            "sweep_waiting": None,
+            "record_snapshot_utc": None,
+            "candidates": 0,
+            "unknown_symbol": [],
+            "remaining": 0,
+            "dilution_refreshed": [],
+            "dilution_asked": None,
+            "dilution_retried": None,
+            "dilution_blocked": None,
+            "off_exchange_ran": [],
+        }
+        close = window.post_close_utc
+        choice = choose_condition_record(root, window.pre_open_utc, close, self._condition_name)
+        snapshot = None if choice.file is None else choice.file.snapshot_at_utc
+        if snapshot is not None:
+            report["record_snapshot_utc"] = utc_text(snapshot)
+            if snapshot < close:
+                # The copy ends before the close: later entries are not in it yet.
+                report["sweep_waiting"] = "record copy is older than the close"
+                if day.isoformat() not in self._sweep_waited:
+                    self._sweep_waited.add(day.isoformat())
+                    LOGGER.info(
+                        "stage 4 post-close sweep %s waits: record copy from %s",
+                        day,
+                        report["record_snapshot_utc"],
+                    )
+                return report
+        verdicts = stage2_by_symbol(screening, day)
+        due: list[tuple[str, str, dict[str, Any]]] = []
+        for symbol in session_candidates(screening, root, window, close, self._condition_name):
+            listing = self._listing_for(symbol)
+            if listing is None:
+                report["unknown_symbol"].append(symbol)
+                continue
+            verdict = verdicts.get(symbol) or stage2_verdict(None)
+            due.append((symbol, str(listing["instrument"]["instrument_id"]), verdict))
+        report["candidates"] = len(due)
+        if due:
+            self._dilution_pass(screening, window, due, report, stop, REQUESTED_BY_SWEEP)
+        report["remaining"] = self._open_count(screening, window, due)
+        self._sweep_progress(day.isoformat(), report)
+        return report
+
+    def _open_count(
+        self, screening: ScreeningStore, window: Any, due: list[tuple[str, str, dict[str, Any]]]
+    ) -> int:
+        """Candidates with no settled rules-only analysis yet, or a failure still to retry."""
+        by_symbol = self._rules_only_checks(screening, window)
+
+        def open_(documents: list[dict[str, Any]]) -> bool:
+            if not documents or documents[-1]["status"] == "pending":
+                return True
+            return self._failed(documents[-1]) and self._failures(documents) <= self._retries
+
+        return sum(1 for symbol, _id, _verdict in due if open_(by_symbol.get(symbol, [])))
+
+    def _sweep_progress(self, day: str, report: dict[str, Any]) -> None:
+        now = self._clock()
+        if report["dilution_asked"]:
+            self._sweep_started.setdefault(day, now)
+        if report["remaining"] or day in self._sweep_done:
+            return
+        self._sweep_done.add(day)
+        started = self._sweep_started.get(day)
+        LOGGER.info(
+            "stage 4 post-close sweep %s done: %d candidates, %s",
+            day,
+            report["candidates"],
+            "nothing asked"
+            if started is None
+            else f"{(now - started).total_seconds() / 60:.1f} min from the first ask",
+        )
+
+    def _rules_only_checks(
+        self, screening: ScreeningStore, window: Any
+    ) -> dict[str, list[dict[str, Any]]]:
+        by_symbol: dict[str, list[dict[str, Any]]] = {}
+        for document in screening.documents(window.session_date, "dilution"):
+            if rules_only(document):
+                by_symbol.setdefault(str(document["symbol"]), []).append(document)
+        return by_symbol
+
+    @staticmethod
+    def _failed(document: dict[str, Any]) -> bool:
+        return bool(
+            document["status"] == "error" and document["result"].get("service_state") == "failed"
+        )
+
+    def _failures(self, documents: list[dict[str, Any]]) -> int:
+        return sum(1 for document in documents if self._failed(document))
 
     def _dilution_pass(
         self,
@@ -146,11 +288,9 @@ class Stage4Runner:
         due: list[tuple[str, str, dict[str, Any]]],
         report: dict[str, Any],
         stop: Callable[[], bool],
+        requested_by: str,
     ) -> None:
-        by_symbol: dict[str, list[dict[str, Any]]] = {}
-        for document in screening.documents(window.session_date, "dilution"):
-            if rules_only(document):
-                by_symbol.setdefault(str(document["symbol"]), []).append(document)
+        by_symbol = self._rules_only_checks(screening, window)
         waiting = False
         for symbol, _instrument_id, _verdict in due:
             documents = by_symbol.get(symbol, [])
@@ -169,7 +309,7 @@ class Stage4Runner:
         for symbol, instrument_id, verdict in due:
             if stop():
                 return
-            note = request_note(verdict, self._clock())
+            note = request_note(verdict, self._clock(), requested_by)
             earlier = by_symbol.get(symbol)
             if earlier:
                 retry_of = self._retry_of(earlier)
@@ -185,14 +325,9 @@ class Stage4Runner:
     def _retry_of(self, documents: list[dict[str, Any]]) -> int | None:
         """The failed check to ask again for, or None (settled, used up or too soon)."""
         latest = documents[-1]
-        if latest["status"] != "error" or latest["result"].get("service_state") != "failed":
+        if not self._failed(latest):
             return None
-        failures = sum(
-            1
-            for document in documents
-            if document["status"] == "error" and document["result"].get("service_state") == "failed"
-        )
-        if failures > self._retries:
+        if self._failures(documents) > self._retries:
             return None
         if latest["created_at_utc"] > utc_text(self._clock() - self._retry_after):
             return None

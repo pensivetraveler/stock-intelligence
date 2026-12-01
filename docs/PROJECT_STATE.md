@@ -2873,9 +2873,10 @@
 - **변경:** 희석·장외 체결 실행을 라우트 밖 `DilutionChecks`(`screening_routes.py`)·`OffExchangeChecks`(`screening_off_exchange_routes.py`)로 옮겨 라우트와 실행기가 같이 쓴다(응답은 그대로). 실행기가 만든 검사는 `result.stage4`(계약 `$defs/ScreeningStage4Request`)에 요청자·시각·그때의 2단계 판정을 남긴다.
 - **API·패널:** 후보 목록 `candidates[].stage4`(계약 `$defs/ScreeningStage4`: 희석 공급 가격, 장외 체결 봉우리, 공매도 `available: false`, 부분마다 cutoff·생성 시각, `as_of` 뒤 검사는 뺌). '오늘의 후보' "정보(4단계)" 열.
 - **시험:** `tests/screening/test_stage4.py` 11개, 패널 테스트 1개, fixture `screening-candidates-stage4.json`.
-- **미확인:** 실제 분석기·Alpaca 키로 장중 실행(배포·재시작 뒤), 후보가 많은 날의 희석 처리량. 세션 뒤 실행과 오류 자동 재시도는 하지 않는다.
+- **미확인:** 실제 분석기·Alpaca 키로 장중 실행(배포·재시작 뒤), 후보가 많은 날의 희석 처리량. 세션 뒤 실행과 오류 자동 재시도는 하지 않는다(→ 11-28 재시도, 12-01 장 마감 후 쓸기로 바뀜).
 - **2026-11-26 확인(mondash -192·-283 닫음):** 11-20·11-23·11-24 장중 실제 분석기·Alpaca로 자동 실행됐다(희석 55/93/84건, 대기→결과 중앙값 34~39초·최대 356초, 밀림 없음. 장외 체결 ok 94/85). 규칙만 결과는 늘 `llm_disabled` 하나로 불완전이다(설계대로, 293건 중 `ok` 0). 분석기의 공시 `index.json` 404 실패(하루 4~6건)는 분석기 67d33ae(`[요청 #SIW-dil-5]`)로 고쳤다.
 - **실패한 희석 분석 다시 요청(2026-11-28, mondash 430, 사용자 승인):** 4단계 실행기는 분석기가 `failed`로 끝낸 분석(SEC 503/504 재시도 소진 등)을 실패 5분 뒤부터 세션당 2번까지 다시 요청한다. 새 검사의 `result.stage4.retry_of_check_id`(계약 선택 필드)가 실패한 검사를 가리킨다. `blocked`·SIW 쪽 오류는 다시 요청하지 않는다. 시험 `tests/screening/test_stage4.py` 3개.
+- **장 마감 후 쓸기(2026-12-01, mondash 450, 사용자 승인):** 4단계 실행기가 장 마감 뒤 다음 장 전까지 마감한 세션의 후보 전부(2단계 "오늘 제외"·수동 추가 포함)에 희석 규칙만을 하나씩 요청한다. 결과가 있으면 건너뛰고 `failed`는 다시 요청 규칙을 따른다. 요청 메모 `requested_by: post_close_sweep`(계약 enum 추가, `stage2_outcome`에 `excluded_today`). 미니PC 사본이 마감 전 것이면 기다린다. 장외 체결·LLM은 하지 않는다. 시험 `tests/screening/test_stage4.py` 3개 추가, 장 밖 시험 1개 변경. **미확인:** 실제 밤 쓸기의 종목 수·소요 시간(첫 밤 뒤 로그·검사 시각으로 확인).
 - **'규칙만' 표시(2026-11-26, mondash -353, 사용자 승인):** 희석 결과가 `llm_disabled` 하나만으로 불완전하면 패널은 "일부만" 대신 "규칙만"이라고 한다. 다른 사유(`sec_fetch_failed` 등)가 섞이면 그대로 "일부만". 판정은 `services/screening/dilution.py`의 `rules_only_incomplete`, API는 후보 목록 `checks.dilution.rules_only_incomplete`와 `stage4.dilution.rules_only_incomplete`(계약 필드 추가). 검사 상태(`incomplete`)와 저장 문서는 바꾸지 않는다.
 
 ## 기법 자료 조회·카드 추출 백엔드(ADR 0056 L1·L2) — 2026-11-14
