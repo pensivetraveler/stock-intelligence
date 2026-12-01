@@ -1,6 +1,6 @@
 # ADR 0059 — 장중 수집기를 미니PC로 옮김
 
-- **Status:** accepted (방향). 2026-11-23 사용자가 "지금 미니PC로 이전 착수"를 골랐다. 아래 구현 단계는 단계마다 사용자 승인을 받은 뒤에 구현한다. 1단계 완료(2026-11-30 첫 장 세션), 2단계 구현(2026-12-01, 받기는 수동), 3단계 미착수.
+- **Status:** accepted (방향). 2026-11-23 사용자가 "지금 미니PC로 이전 착수"를 골랐다. 아래 구현 단계는 단계마다 사용자 승인을 받은 뒤에 구현한다. 1단계 완료(2026-11-30 첫 장 세션), 2단계 구현(2026-12-01, 5분마다 받기), 3단계 미착수.
 - **Date:** 2026-11-23
 - **Related:** [ADR 0045](0045-agent-on-linux.md)(Linux 실행, systemd 사용자 서비스, 로그인해야 열리는 키링), [ADR 0051](0051-kiwoom-realtime-condition-watch.md)(`watch-condition`), [ADR 0057](0057-selection-flow-seven-stages.md)(`watch-halts`, 7단계 흐름), [ADR 0036](0036-desktop-app-roles.md)(키는 기기마다 등록), [런북](../runbooks/agent-mini-pc.md)
 
@@ -56,7 +56,7 @@
    - 사본 자리: `SIW_DATA_DIR/screeners/pulled/mini-pc/`(`kiwoom_condition_watch.sqlite3`·`sip_status_watch.sqlite3`·`pull.json`). `pull.json`에 원본 기기·호스트, 파일마다 백업한 시각(`snapshot_at_utc`, 미니PC 시계)·sha256·원본 경로, 받은 시각(`pulled_at_utc`)을 적는다. **Mac의 원래 파일(`screeners/*.sqlite3`, ~2026-11-27 기록)은 덮어쓰지 않는다.**
    - 읽기(`services/screening/record_copies.py`): 세션마다 **파일 하나**만 읽고 섞지 않는다. 그 세션 창에 기록이 있는 파일을 고르고(끝나지 않은 구독은 창 시작 32분 전 이후에 시작한 것만 센다), 둘 다 있으면 가장 새 사본을 읽고 다른 쪽을 `also_recorded_in`에 적는다. 사본은 `snapshot_at_utc`까지만 읽고, 그 뒤 컷오프까지는 빈틈 `not_pulled`로 보인다. `pull.json`이 없는 사본은 읽지 않는다.
    - 신선도: `/v1/screening/candidates`에 `record_source`(`origin` local/pulled, `device`, `snapshot_at_utc`, `pulled_at_utc`, `age_seconds`, `also_recorded_in`)가 붙고, 후보 패널이 "기록: mini-pc 사본, HH:MM(뉴욕) 기준, N분 전"을 보인다. 흐름 감시의 거래정지 메모에도 사본과 만든 시각이 붙는다. 사본 시각 이전에 끝나지 않은 세션은 장 전 다시 불러오기(prefetch)가 다음 받기 뒤에 다시 본다.
-   - 언제 받을지: 지금은 사용자가 명령을 실행할 때만 받는다. 주기 실행(launchd)은 설치 전에 사용자 확인을 받는다.
+   - 언제 받을지: 2026-12-01 사용자 결정("설치해")으로 Mac LaunchAgent `com.siw.collector.pull-records`가 로그인 때와 5분마다 받는다(`python -m services.collector.launchd install`). Mac이 꺼져 있는 동안은 받지 않으므로, 켜진 직후 첫 실행 전까지 화면은 마지막 사본 시각까지만 보인다.
 3. **흐름과 실행:** 선정 흐름 3~7단계(ADR 0057)와 Agent 실행을 장중에 미니PC에서 돌릴지는 따로 정한다. Research에서 승인한 전략을 미니PC로 옮기는 경로(ADR 0045의 남은 일)와 묶여 있다.
 
 ## 고려한 대안
