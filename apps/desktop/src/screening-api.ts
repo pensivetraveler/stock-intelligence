@@ -2,6 +2,7 @@ import type {
   ScreeningCandidates,
   ScreeningCheck,
   ScreeningFlowWatch,
+  ScreeningSessions,
 } from "@siw/contracts/types";
 
 import { callForKind, type ApiTarget } from "./market-api";
@@ -14,6 +15,11 @@ import { callForKind, type ApiTarget } from "./market-api";
 export interface ScreeningApi {
   /** `asOf` (UTC) cuts the condition record earlier than now, such as at noon. */
   candidates(sessionDate?: string, asOf?: string): Promise<ScreeningCandidates>;
+  /**
+   * Sessions with a record (condition record, added symbol or stored check), newest
+   * first, none after today's (대시보드 451).
+   */
+  sessions?(limit?: number): Promise<ScreeningSessions>;
   addCandidate(
     symbol: string,
     sessionDate?: string,
@@ -74,6 +80,14 @@ export function createScreeningApi(
         target,
         `/v1/screening/candidates${query}`,
         "screening_candidates",
+      );
+    },
+    sessions(limit) {
+      const query = limit === undefined ? "" : `?limit=${limit}`;
+      return callForKind<ScreeningSessions>(
+        target,
+        `/v1/screening/sessions${query}`,
+        "screening_sessions",
       );
     },
     addCandidate(symbol, sessionDate) {

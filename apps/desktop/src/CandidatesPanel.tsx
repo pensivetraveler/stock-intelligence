@@ -20,6 +20,15 @@ interface CandidatesPanelProps {
   onShowLevels?: (overlay: ScreeningOverlay | null) => void;
   /** The levels drawn now, so the panel can offer to clear them. */
   overlay?: ScreeningOverlay | null;
+  /** The session to show; today's (or the latest) when not given (대시보드 451). */
+  sessionDate?: string;
+  /**
+   * A past session is only read: no check runs, refresh, added symbol or look-again,
+   * and stage 3 is read once (the API cuts it at that session's post-close).
+   */
+  readOnly?: boolean;
+  /** Heading of the panel; "Today's candidates" when not given. */
+  title?: string;
 }
 
 /** Price levels of one stored check, drawn on charts of its instrument (ADR 0052 §7). */
@@ -347,6 +356,9 @@ export function CandidatesPanel({
   onPick,
   onShowLevels,
   overlay = null,
+  sessionDate,
+  readOnly = false,
+  title,
 }: CandidatesPanelProps) {
   const { t } = useI18n();
   const [document, setDocument] = useState<ScreeningCandidates | null>(null);
@@ -371,13 +383,13 @@ export function CandidatesPanel({
     let current = true;
     setLoadError(null);
     api
-      .candidates(undefined, asOf ?? undefined)
+      .candidates(sessionDate, asOf ?? undefined)
       .then((found) => current && setDocument(found))
       .catch((reason: unknown) => current && setLoadError(reason));
     return () => {
       current = false;
     };
-  }, [api, reload, asOf]);
+  }, [api, reload, asOf, sessionDate]);
 
   // Stage 3 is a live state: read it again every minute, and not for the noon cut.
   useEffect(() => {
@@ -388,16 +400,19 @@ export function CandidatesPanel({
     }
     let current = true;
     const load = () =>
-      read()
+      read(sessionDate)
         .then((found) => current && setFlow(found))
         .catch(() => current && setFlow(null));
     void load();
-    const timer = setInterval(() => void load(), FLOW_REFRESH_MS);
+    // A past session does not change: one read is enough.
+    const timer = readOnly
+      ? null
+      : setInterval(() => void load(), FLOW_REFRESH_MS);
     return () => {
       current = false;
-      clearInterval(timer);
+      if (timer !== null) clearInterval(timer);
     };
-  }, [api, reload, asOf]);
+  }, [api, reload, asOf, sessionDate, readOnly]);
 
   const add = () => {
     const symbol = adding.trim().toUpperCase();
@@ -525,28 +540,35 @@ export function CandidatesPanel({
   return (
     <section
       className="quote-panel research-panel"
-      aria-label={t("candidates.title")}
+      aria-label={title ?? t("candidates.title")}
     >
-      <PanelBar title={t("candidates.title")}>
-        <span className="split-button">
+      <PanelBar title={title ?? t("candidates.title")}>
+        {readOnly ? (
+          <span className="chip">{t("candidates.readOnly")}</span>
+        ) : null}
+        {readOnly ? null : (
+          <span className="split-button">
+            <button
+              type="button"
+              className="secondary"
+              aria-expanded={bulkOpen}
+              onClick={() => setBulkOpen(!bulkOpen)}
+            >
+              {t("candidates.checkAll")} ▾
+            </button>
+          </span>
+        )}
+        {readOnly ? null : (
           <button
             type="button"
             className="secondary"
-            aria-expanded={bulkOpen}
-            onClick={() => setBulkOpen(!bulkOpen)}
+            onClick={() => setReload(reload + 1)}
           >
-            {t("candidates.checkAll")} ▾
+            {t("candidates.refresh")}
           </button>
-        </span>
-        <button
-          type="button"
-          className="secondary"
-          onClick={() => setReload(reload + 1)}
-        >
-          {t("candidates.refresh")}
-        </button>
+        )}
       </PanelBar>
-      {bulkOpen ? (
+      {bulkOpen && !readOnly ? (
         <div
           className="bulk-menu"
           role="group"
@@ -896,6 +918,7 @@ export function CandidatesPanel({
                                   : statusText(t, momentum.status)}
                               </button>
                             ) : listing &&
+                              !readOnly &&
                               item.sources.includes("condition") ? (
                               <button
                                 type="button"
@@ -933,14 +956,14 @@ export function CandidatesPanel({
                                     className="secondary"
                                     aria-label={`${item.symbol} ${t(`candidates.column.${kind}`)}: ${foundStatus}`}
                                     onClick={() =>
-                                      found.status === "pending"
+                                      found.status === "pending" && !readOnly
                                         ? lookAgain(found, kind, item.symbol)
                                         : showDetail(found.check_id)
                                     }
                                   >
                                     {foundStatus}
                                   </button>
-                                ) : listing ? (
+                                ) : listing && !readOnly ? (
                                   <button
                                     type="button"
                                     className="secondary"
@@ -1007,25 +1030,27 @@ export function CandidatesPanel({
       ) : document ? (
         <p className="workspace-note">{t("candidates.empty")}</p>
       ) : null}
-      <form
-        className="trade-fields cand-add"
-        onSubmit={(event) => {
-          event.preventDefault();
-          add();
-        }}
-      >
-        <label>
-          {t("candidates.add")}
-          <input
-            value={adding}
-            maxLength={10}
-            onChange={(event) => setAdding(event.target.value)}
-          />
-        </label>
-        <button type="submit" className="secondary">
-          {t("candidates.addButton")}
-        </button>
-      </form>
+      {readOnly ? null : (
+        <form
+          className="trade-fields cand-add"
+          onSubmit={(event) => {
+            event.preventDefault();
+            add();
+          }}
+        >
+          <label>
+            {t("candidates.add")}
+            <input
+              value={adding}
+              maxLength={10}
+              onChange={(event) => setAdding(event.target.value)}
+            />
+          </label>
+          <button type="submit" className="secondary">
+            {t("candidates.addButton")}
+          </button>
+        </form>
+      )}
       {stage2Open
         ? (() => {
             const verdict = document?.candidates.find(
@@ -1045,13 +1070,17 @@ export function CandidatesPanel({
           check={detail}
           onClose={() => setDetail(null)}
           onShow={show}
-          onRefresh={() => refresh(detail.check_id)}
-          onLlm={() => {
-            const candidate = document?.candidates.find(
-              (item) => item.symbol === detail.symbol,
-            );
-            if (candidate) void dilution([candidate], true);
-          }}
+          onRefresh={readOnly ? undefined : () => refresh(detail.check_id)}
+          onLlm={
+            readOnly
+              ? undefined
+              : () => {
+                  const candidate = document?.candidates.find(
+                    (item) => item.symbol === detail.symbol,
+                  );
+                  if (candidate) void dilution([candidate], true);
+                }
+          }
         />
       ) : null}
       {detail && detail.check === "momentum" ? (
@@ -1061,7 +1090,7 @@ export function CandidatesPanel({
         <NewsDetail
           check={detail}
           onClose={() => setDetail(null)}
-          onRefresh={() => refresh(detail.check_id)}
+          onRefresh={readOnly ? undefined : () => refresh(detail.check_id)}
         />
       ) : null}
       {detail && detail.check === "off_exchange" ? (
@@ -1075,7 +1104,7 @@ export function CandidatesPanel({
         <StructureDetail
           check={detail}
           onClose={() => setDetail(null)}
-          onRefresh={() => refresh(detail.check_id)}
+          onRefresh={readOnly ? undefined : () => refresh(detail.check_id)}
           onShow={show}
         />
       ) : null}
@@ -1322,8 +1351,9 @@ function DilutionDetail({
 }: {
   check: ScreeningCheck;
   onClose: () => void;
-  onRefresh: () => void;
-  onLlm: () => void;
+  /** Not given for a past session: it is only read. */
+  onRefresh?: () => void;
+  onLlm?: () => void;
   onShow?: ShowLevels;
 }) {
   const { t } = useI18n();
@@ -1423,12 +1453,12 @@ function DilutionDetail({
         </p>
       ))}
       <div className="trade-fields">
-        {check.status === "pending" ? (
+        {check.status === "pending" && onRefresh ? (
           <button type="button" className="secondary" onClick={onRefresh}>
             {t("candidates.lookAgain")}
           </button>
         ) : null}
-        {result.llm ? null : (
+        {result.llm || !onLlm ? null : (
           <button type="button" className="secondary" onClick={onLlm}>
             {t("candidates.withLlm")}
           </button>
@@ -1613,7 +1643,7 @@ function NewsDetail({
 }: {
   check: ScreeningCheck;
   onClose: () => void;
-  onRefresh: () => void;
+  onRefresh?: () => void;
 }) {
   const { t } = useI18n();
   const result = check.result as NewsResult;
@@ -1682,7 +1712,7 @@ function NewsDetail({
       ) : null}
       <Notes notes={check.warnings} />
       <div className="trade-fields">
-        {check.status === "pending" ? (
+        {check.status === "pending" && onRefresh ? (
           <button type="button" className="secondary" onClick={onRefresh}>
             {t("candidates.lookAgain")}
           </button>
@@ -1879,7 +1909,7 @@ function StructureDetail({
 }: {
   check: ScreeningCheck;
   onClose: () => void;
-  onRefresh: () => void;
+  onRefresh?: () => void;
   onShow?: ShowLevels;
 }) {
   const { t } = useI18n();
@@ -1975,7 +2005,7 @@ function StructureDetail({
       ) : null}
       <Notes notes={[...(result.notes ?? []), ...check.warnings]} />
       <div className="trade-fields">
-        {check.status === "pending" ? (
+        {check.status === "pending" && onRefresh ? (
           <button type="button" className="secondary" onClick={onRefresh}>
             {t("candidates.lookAgain")}
           </button>

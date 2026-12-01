@@ -73,6 +73,25 @@ class ScreeningStore:
             ).fetchall()
         return [(str(row["symbol"]), str(row["added_at_utc"])) for row in rows]
 
+    def manual_dates(self) -> list[date]:
+        """Sessions the user added a symbol to."""
+        return self._dates("SELECT DISTINCT session_date FROM manual_candidates")
+
+    def check_dates(self) -> list[date]:
+        """Sessions with a stored check."""
+        return self._dates("SELECT DISTINCT session_date FROM checks")
+
+    def _dates(self, sql: str) -> list[date]:
+        with self._lock:
+            rows = self._db.execute(sql).fetchall()
+        found: list[date] = []
+        for row in rows:
+            try:
+                found.append(date.fromisoformat(str(row[0])))
+            except ValueError:
+                continue
+        return found
+
     def add_check(self, document: dict[str, Any]) -> dict[str, Any]:
         """Stores a check document and returns it with its `check_id`."""
         with self._lock:
