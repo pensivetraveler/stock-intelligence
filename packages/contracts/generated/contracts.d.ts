@@ -95,7 +95,8 @@ export type StockIntelligenceWorkstationContractsV01 =
   | ScreeningCandidates
   | ScreeningSessions
   | ScreeningCheck
-  | ScreeningFlowWatch;
+  | ScreeningFlowWatch
+  | ScreeningScript;
 export type SchemaVersion = "0.1";
 export type Identifier = string;
 export type UtcTimestamp = string;
@@ -11953,4 +11954,886 @@ export interface ScreeningFlowWatch {
       [k: string]: unknown;
     };
   }[];
+}
+/**
+ * ADR 0057 §6: one candidate's buy/sell script for one session and one revision: the stage 5 price levels fitted into the fixed frames (stage 2 normal/conservative x pullback/breakout x intraday/multi-day). A plan for the stage 7 runner (paper); it places no order. A changed script is a new revision pointing at the previous one.
+ */
+export interface ScreeningScript {
+  kind: "screening_script";
+  schema_version: SchemaVersion;
+  label: string;
+  version: string;
+  rules: string;
+  /**
+   * session:symbol:rN, unique per revision.
+   */
+  script_id: string;
+  revision: number;
+  /**
+   * The revision this one replaces; earlier revisions are kept, never overwritten.
+   */
+  previous_script_id: string | null;
+  revision_reason: "initial" | "levels_changed" | "user_set";
+  /**
+   * Hash of what the runner acts on (strategy, new buys, policy, entries without notes). No new revision is made while it is unchanged.
+   */
+  fingerprint: string;
+  symbol: string;
+  instrument_id: null | Identifier;
+  market: "us";
+  /**
+   * New York session date.
+   */
+  session_date: string;
+  as_of_utc: UtcTimestamp;
+  created_at_utc: UtcTimestamp;
+  strategy: "normal" | "conservative";
+  sources: {
+    stage5: {
+      version: string;
+      rules: string;
+      as_of_utc: UtcTimestamp;
+      price: null | NonNegativeDecimalString;
+      price_bar_utc: null | UtcTimestamp;
+    };
+    stage4: {
+      dilution_check_id: number | null;
+      dilution_state: string | null;
+      off_exchange_check_id: number | null;
+      off_exchange_state: string | null;
+    };
+    stage3: {
+      state:
+        "eligible" | "excluded" | "warming_up" | "unknown" | "halted" | null;
+      as_of_utc: null | UtcTimestamp;
+      rules: string | null;
+      /**
+       * False when missing, not judged yet, or judged after as_of (future data).
+       */
+      used: boolean;
+    };
+  };
+  /**
+   * Whether the runner may place new buys from this script now (stage 3 eligible). False keeps resting buys and positions.
+   */
+  new_buys: {
+    allowed: boolean;
+    reason: string | null;
+  };
+  policy: {
+    on_stage3_exclusion: "keep_resting_no_new_buys";
+    entries_cancel_each_other: false;
+    entry_expiry: {
+      minutes_after_placed: 60;
+      regular_close_et: "16:00";
+      rule: "earlier_of";
+      /**
+       * A correction (new revision) does not restart the clock (ADR 0057 -320).
+       */
+      clock_from: "first_placed";
+    };
+    /**
+     * The runner watches the stop and sends a limit sell (no STOP orders on the paper server).
+     */
+    stop_execution: "watched_limit";
+    trailing: {
+      from_high_pct: "8";
+      starts: "after_first_target";
+      replaces_stop: true;
+      /**
+       * The trailing high moves on regular-session final 1m bar highs only (ADR 0044 decision 3, same as the backtest).
+       */
+      high_source: "regular_final_1m_high";
+    };
+    holding: {
+      /**
+       * At the intraday exit time a position that took its first profit carries over as multi-day; one that did not is sold in full.
+       */
+      choice: "by_first_target_at_exit_time";
+      multi_day_max_trading_days: 5;
+      /**
+       * The intraday exit time (also the 5th day's) is the runner's setting, a broker fact; changing it makes no new revision.
+       */
+      exit_time_from: "runner_setting";
+      adr_default_exit_time_et: string;
+      /**
+       * False until dashboard 316 confirms the paper server takes orders at that time.
+       */
+      exit_time_verified_in_paper: boolean;
+      verification_ref: string;
+    };
+  };
+  entries: {
+    pullback: {
+      /**
+       * session:symbol:entry, the same across revisions: the runner derives its order intent id from it so a correction continues the same order.
+       */
+      entry_id: string;
+      /**
+       * ready: the runner may place it (when new_buys.allowed). none: no price or zero shares; reason_code says which.
+       */
+      state: "ready" | "none";
+      reason_code: "no_price" | "zero_shares" | null;
+      reason: string | null;
+      /**
+       * rest_now: a limit buy placed now (pullback). on_trigger: the runner watches trigger.price and then sends the limit (breakout; not a STOP order, the Kiwoom paper server refuses STOP with RC4065).
+       */
+      placement: "rest_now" | "on_trigger";
+      order_type: "limit";
+      limit_price: null | NonNegativeDecimalString;
+      trigger: null | {
+        price: NonNegativeDecimalString;
+        condition: "price_at_or_above";
+        /**
+         * The runner watches final 1m bars (it has no trade feed): when a bar's high reaches the trigger it sends the limit on its next loop.
+         */
+        watch_source: "final_1m_bar_high";
+      };
+      quantity: null | {
+        shares: number;
+        budget_usd: NonNegativeDecimalString;
+        cost_usd: NonNegativeDecimalString;
+      };
+      basis: null | {
+        rule:
+          | "nearest_peak_below_plus_2_ticks"
+          | "nearest_pressure_above_plus_2_ticks"
+          | "day_high_plus_2_ticks"
+          | "user_set";
+        price: null | NonNegativeDecimalString;
+        source: "off_exchange" | "dilution" | "day_high" | "user";
+        [k: string]: unknown;
+      };
+      stop: null | {
+        price: NonNegativeDecimalString;
+        rule: "basis_x_0.92" | "buy_minus_7pct";
+        basis_price: null | NonNegativeDecimalString;
+        /**
+         * After the first take-profit the trailing replaces this stop.
+         */
+        active: "until_first_target";
+      };
+      first_target: null | {
+        price: NonNegativeDecimalString;
+        gain_pct: NonNegativeDecimalString;
+        sell_pct: NonNegativeDecimalString;
+        rule: string;
+        /**
+         * Shares sold at the first target: filled shares x sell_pct, rounded down, at least 1.
+         */
+        rounding: "floor_min_1";
+        planned_sell_shares: number;
+        planned_trailing_shares: number;
+        /**
+         * price is a reference from the planned limit.
+         */
+        price_from: "planned_limit";
+        /**
+         * The runner sets the first target at the average fill price x (1 + gain_pct/100).
+         */
+        recompute_from: "average_fill_price";
+      };
+      frame_ids: null | {
+        intraday: string;
+        multi_day: string;
+      };
+      /**
+       * @maxItems 20
+       */
+      notes:
+        | []
+        | [string]
+        | [string, string]
+        | [string, string, string]
+        | [string, string, string, string]
+        | [string, string, string, string, string]
+        | [string, string, string, string, string, string]
+        | [string, string, string, string, string, string, string]
+        | [string, string, string, string, string, string, string, string]
+        | [
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+          ]
+        | [
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+          ]
+        | [
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+          ]
+        | [
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+          ]
+        | [
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+          ]
+        | [
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+          ]
+        | [
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+          ]
+        | [
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+          ]
+        | [
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+          ]
+        | [
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+          ]
+        | [
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+          ]
+        | [
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+          ];
+    };
+    breakout: {
+      /**
+       * session:symbol:entry, the same across revisions: the runner derives its order intent id from it so a correction continues the same order.
+       */
+      entry_id: string;
+      /**
+       * ready: the runner may place it (when new_buys.allowed). none: no price or zero shares; reason_code says which.
+       */
+      state: "ready" | "none";
+      reason_code: "no_price" | "zero_shares" | null;
+      reason: string | null;
+      /**
+       * rest_now: a limit buy placed now (pullback). on_trigger: the runner watches trigger.price and then sends the limit (breakout; not a STOP order, the Kiwoom paper server refuses STOP with RC4065).
+       */
+      placement: "rest_now" | "on_trigger";
+      order_type: "limit";
+      limit_price: null | NonNegativeDecimalString;
+      trigger: null | {
+        price: NonNegativeDecimalString;
+        condition: "price_at_or_above";
+        /**
+         * The runner watches final 1m bars (it has no trade feed): when a bar's high reaches the trigger it sends the limit on its next loop.
+         */
+        watch_source: "final_1m_bar_high";
+      };
+      quantity: null | {
+        shares: number;
+        budget_usd: NonNegativeDecimalString;
+        cost_usd: NonNegativeDecimalString;
+      };
+      basis: null | {
+        rule:
+          | "nearest_peak_below_plus_2_ticks"
+          | "nearest_pressure_above_plus_2_ticks"
+          | "day_high_plus_2_ticks"
+          | "user_set";
+        price: null | NonNegativeDecimalString;
+        source: "off_exchange" | "dilution" | "day_high" | "user";
+        [k: string]: unknown;
+      };
+      stop: null | {
+        price: NonNegativeDecimalString;
+        rule: "basis_x_0.92" | "buy_minus_7pct";
+        basis_price: null | NonNegativeDecimalString;
+        /**
+         * After the first take-profit the trailing replaces this stop.
+         */
+        active: "until_first_target";
+      };
+      first_target: null | {
+        price: NonNegativeDecimalString;
+        gain_pct: NonNegativeDecimalString;
+        sell_pct: NonNegativeDecimalString;
+        rule: string;
+        /**
+         * Shares sold at the first target: filled shares x sell_pct, rounded down, at least 1.
+         */
+        rounding: "floor_min_1";
+        planned_sell_shares: number;
+        planned_trailing_shares: number;
+        /**
+         * price is a reference from the planned limit.
+         */
+        price_from: "planned_limit";
+        /**
+         * The runner sets the first target at the average fill price x (1 + gain_pct/100).
+         */
+        recompute_from: "average_fill_price";
+      };
+      frame_ids: null | {
+        intraday: string;
+        multi_day: string;
+      };
+      /**
+       * @maxItems 20
+       */
+      notes:
+        | []
+        | [string]
+        | [string, string]
+        | [string, string, string]
+        | [string, string, string, string]
+        | [string, string, string, string, string]
+        | [string, string, string, string, string, string]
+        | [string, string, string, string, string, string, string]
+        | [string, string, string, string, string, string, string, string]
+        | [
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+          ]
+        | [
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+          ]
+        | [
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+          ]
+        | [
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+          ]
+        | [
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+          ]
+        | [
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+          ]
+        | [
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+          ]
+        | [
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+          ]
+        | [
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+          ]
+        | [
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+          ]
+        | [
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+          ]
+        | [
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+            string,
+          ];
+    };
+  };
+  /**
+   * @maxItems 20
+   */
+  notes:
+    | []
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+      ];
 }

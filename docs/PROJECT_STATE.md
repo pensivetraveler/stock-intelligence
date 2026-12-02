@@ -3773,3 +3773,11 @@
 - **시험:** `tests/market_data/test_alpaca_stream.py` 6개, `apps/desktop/src/live-bars.test.ts` 8개, `Workspace.test.tsx` 2개 추가. 전체 결과는 PR에 적는다.
 - **연결 한도(12-03):** 권한 확인 시각에 미니PC `watch-halts`도 연결 중이었고(운영 인프라 회신), 사용자가 두 키가 같은 Alpaca 계정이라고 확인했다. 이 계정은 SIP 스트림 동시 연결 2개 이상을 허용한다. 정확한 한도 값은 미확인.
 - **확인 못 한 것:** 데스크톱 앱 장중 실제 표시(병합·배포 뒤), `b`·`u` 실수신과 형성 봉 대 공식 분봉 차이, 계정 연결 한도의 정확한 값.
+
+## 2026-12-03 6단계 스크립트 계약과 생성기(ADR 0057 6단계, 대시보드 359)
+
+- **한 일:** 사용자 승인("359 시작", 12-02)으로 계약 `ScreeningScript`(`kind: screening_script`)와 순수 생성기 `services/screening/stage6_script.py`를 만들었다. 종목·세션·리비전 하나의 문서에 출처(5·4·3단계), 2단계 전략, 진입 2개(눌림 `rest_now` 지정가, 돌파 `on_trigger` 발동 가격 + 지정가 — STOP 아님), 진입마다 손절·첫 익절·수량·틀 id, 공통 policy(60분/16:00 ET 취소, 트레일링 −8%, 첫 익절 여부로 보유 선택, 여러 날 5거래일, 3단계 빠짐 = 그대로 두기)를 담는다. 당일 청산 시각은 실행기 설정(스크립트에는 ADR 기본 19:50 ET와 모의 미확인 316만 기록). 진입마다 리비전과 무관한 `entry_id`, 첫 익절은 % 기준(실행기가 체결가로 재계산), 돌파 감시·트레일링 고점은 확정 1분봉. 장중 변경은 새 리비전(`previous_script_id`), fingerprint가 같으면 새 리비전 없음. 자세한 내용은 [ADR 0057](decisions/0057-selection-flow-seven-stages.md) "6단계 계약 구현".
+- **하지 않은 것:** 스크립트 API·저장(5단계 API 453과 함께), 주문 쪽 실행(373, "SIW 주문 실행").
+- **검사:** `uv run pytest -q tests/screening/test_stage6_script.py tests/contracts`, `ruff check`·`ruff format --check`·`mypy`, `pnpm contracts:generate`(생성 타입 갱신).
+- **주문 실행 세션 합의:** `[회신 #sel-stage6-1]`의 다섯 가지 변경을 반영했다. 그 세션이 사용자에게 Q1(돌파 지정가 여유)·Q2(갭 하락 매도 지정가)·Q3(none이 된 걸린 매수 취소/유지)를 올린다.
+- **남은 것:** 스크립트 API(리비전 목록 포함, 453과 함께), 실행기 쪽 받기·실행(373).
