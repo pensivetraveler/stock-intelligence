@@ -2201,6 +2201,15 @@ body {
   color: var(--siw-ink-dim, var(--siw-ink-dim));
 }
 
+/* 종목 칸이 남는 폭만 쓰고 긴 이름은 말줄임 — 값 칸이 패널 밖으로 밀리지 않게(디자인-siw-8).
+   이름 전체는 티커 버튼의 title */
+.rankings-table td.rankings-symbol {
+  width: 100%;
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .live-notice {
   position: absolute;
   right: 16px;
