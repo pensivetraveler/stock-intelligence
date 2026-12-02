@@ -3749,4 +3749,5 @@
   - `uv run pytest -q tests/screening/test_flow_simulator.py tests/screening/test_flow_watch.py`: 48개 통과.
   - `ruff check`·`ruff format --check`·`mypy`: 문제 없음.
   - 12-01 세션(미니PC 사본) 후보 97개를 묶음 12개로 돌렸다(34초). 확정값 결과가 `/v1/screening/flow`와 15종목 모두 같았다. 결과는 ADR 0057 "조건 시뮬레이터 구현".
-- **남은 것:** 외부 검토(Codex) 모듈의 범위(사용자 결정), 여러 세션 한 번에 돌리기, 2단계 반영, 화면.
+- **숫자 변경 제안(같은 날):** 사용자가 외부 검토 대상으로 "숫자 변경 제안"을 골랐다. `services/screening/flow_proposal.py`가 확정값과 제안 숫자를 여러 세션에 돌려 스크립트 점검(표본·방향·쏠림·빈틈)을 하고 제안 파일과 검토 브리프를 쓴다. 시험 실행: 5세션 후보 451개. `tests/screening/test_flow_proposal.py` 7개 통과.
+- **남은 것:** 브리프를 검토자에게 보내는 부분(모델 배정 상담 #sel-cond-2 회신 대기, 사용자 확정 필요), 2단계 반영, 화면.
