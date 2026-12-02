@@ -446,13 +446,13 @@ news-analysis 몫(규칙 `news-rules-6`, 프롬프트 `nir-judge-2`, 결론 `mat
   - 제안 파일(`proposal.json`, `decision: pending_user`)과 검토 브리프(`brief.md`, ai-collab §4 형식: 목적·규칙 표·제안 이유·세션별 결과·스크립트 점검·한계·질문·출력 JSON·하지 말 것)를 쓴다. 숫자를 실제로 바꾸는 일은 하지 않는다(사용자 결정).
   - 실행: `python -m services.screening.flow_proposal --sessions 2026-11-24,2026-11-25,2026-11-27,2026-11-30,2026-12-01 --data-dir <data> --propose "volatility=2/20" --why "<이유>" --out <폴더>`.
   - 시험 실행(2026-12-02, 시험용 제안 "변동성 2/20", 권고 아님): 5세션 후보 451개, 1분 28초. 모든 세션에서 대상 분이 늘었고(+377~+972), 상위 3종목 몫은 12%, 새로 대상이 된 종목·세션은 11개, 빠진 것은 0개였다.
-- **모델 배정 상담 회신(2026-12-02, Local AI Gateway 세션, [회신 #sel-cond-2]) — 사용자 확정 전:**
+- **모델 배정 상담 회신(2026-12-02, Local AI Gateway 세션, [회신 #sel-cond-2]) — 2026-12-02 사용자 확정("Confirm as proposed"):**
   - **나눔:** 스크립트가 통계 관문을 먼저 본다. 관문을 넘은 제안만 LLM이 반례와 해석을 맡는다. 관문을 못 넘으면 스크립트가 `insufficient_evidence`로 끝내고 LLM을 부르지 않는다.
   - **경로·모델:** 주 경로는 Codex(ai-collab `scripts/audit.sh <brief> <schema>`, `AUDIT_TARGET=general`, 대상 파일 없음)다. 제안을 쓴 쪽(Claude)과 계열이 달라 고무도장 위험이 적고, 구독이라 건당 추가 비용이 없다. 대체는 audit.sh가 0이 아닐 때(4 한도, 8 다른 감사자, 1·3 실패) OpenRouter `google/gemini-4-argon`(strict json_schema, `--data private`, data_collection deny, max_tokens 6000 이상, 건당 약 $0.02~0.05)이다. 둘 다 실패하면 "검토 받지 못함"으로 남기고 결정을 막지 않는다. Claude 계열, 싼 모델, 중국 모델은 쓰지 않는다.
   - **데이터 등급:** private(사용자의 매매 규칙 숫자와 후보 기록). 브리프에 계좌번호·키·체결 금액은 넣지 않는다.
   - **근거:** 평가 전 권고다. 파일럿으로 확인한다: 결함을 심은 가짜 제안 3개(하루 표본 과적합, 미래 누출, 한 종목이 끌고 감)와 결함 없는 제안 1개를 첫 실제 제안과 함께 Codex·argon 둘 다에 돌린다. 통과 기준은 심은 결함을 지적하고, 결함 없는 제안에 근거 없이 oppose하지 않는 것이다.
   - **다시 볼 조건:** 파일럿에서 심은 결함을 놓침, Codex 한도로 대체가 연속 2회, 월 4건 초과, 사용자가 검토 결과를 3회 연속 무시하거나 뒤집음.
-- **관문 구현(2026-12-02, 스크립트 몫):** `flow_proposal.gate`. 아래 하나라도 걸리면 미통과(`review: {verdict: insufficient_evidence, by: script_gate}`)다. 하한 숫자는 이 세션의 제안이고 사용자 확정 전이다.
+- **관문 구현(2026-12-02, 스크립트 몫):** `flow_proposal.gate`. 아래 하나라도 걸리면 미통과(`review: {verdict: insufficient_evidence, by: script_gate}`)다. 하한 숫자는 이 세션이 제안했고 2026-12-02 사용자가 확정했다.
   - 세션 5개 미만, 후보 합계 200개 미만
   - 세션마다 방향이 다름, 세션을 하나 빼면 방향이 바뀜(leave-one-session-out)
   - 바꾼 숫자를 한 칸(거래대금 $1,000, 거래량 250주, 필요 봉 수 1, 움직임 0.25%p, 호가 1) 옮기면 방향이 바뀜(민감도)
@@ -460,9 +460,39 @@ news-analysis 몫(규칙 `news-rules-6`, 프롬프트 `nir-judge-2`, 결론 `mat
   - 미래 누출은 구조상 없다고 표시한다(분마다 그 분과 앞의 분만 씀).
   - 관문은 일관성을 볼 뿐 바람직한지는 보지 않는다. 문턱을 낮추면 대상이 늘어나는 방향은 늘 같아서 통과하기 쉽다. 그 변화가 좋은지는 검토자와 사용자 몫이다.
   - 시험 실행(시험용 "변동성 2/20", 5세션): 관문 통과. 세션을 하나씩 빼도 +2,307~+2,902, 한 칸 옮긴 1/20은 +6,629로 방향이 같았다.
-- **남은 것:**
-  - 사용자 확정: 위 모델 배정(Codex 주, argon 대체, private)과 관문 하한 숫자.
-  - 확정 뒤: 브리프를 audit.sh로 보내고 답을 제안 파일에 남기는 부분, 파일럿 세트(심은 결함 3 + 정상 1).
+- **검토 보내기 구현(2026-12-02, 확정 뒤):** `services/screening/flow_review.py`(`flow-review-1`).
+  - 관문 미통과면 보내지 않는다(`by: script_gate`).
+  - 통과하면 브리프 앞에 검토자 지시(브리프만 근거, 반례 먼저, 스키마 JSON 하나, 설명은 한국어)를 붙여 ai-collab `scripts/audit.sh <brief> <schema>`(`AUDIT_TARGET=general`)로 보낸다.
+  - 종료 코드가 0이 아니거나 답이 스키마와 다르면 Local AI Gateway `openrouter chat --key bulk`(private, `google/gemini-4-argon`, strict json_schema, data_collection deny, max_tokens 8000)로 같은 브리프를 보낸다.
+  - 둘 다 실패하면 `answer: null`과 "검토 받지 못함"으로 남긴다. 결정은 막지 않는다.
+  - 기록은 `review.json`(제안 폴더)과 `proposal.json`의 `review`에 남긴다: 경로, 시도별 종료 코드, 브리프 sha256, `label: INFERENCE`, `advice_only: true`. 답은 사용자에게 주는 조언이고 실제 숫자를 바꾸지 않는다.
+  - 실행: `python -m services.screening.flow_review --proposal-dir <제안 폴더>`.
+- **파일럿(2026-12-02):** `services/screening/flow_review_pilot.py`. 실제 제안 하나(시험용 "변동성 2/20", 5세션)로 네 가지를 만들어 관문을 건너뛰고 Codex와 argon에 각각 보낸다.
+  - `clean`: 그럴듯한 이유를 붙인 원래 제안
+  - `one_day`: 하루 표본으로 단정
+  - `lookahead`: 판정에 그 분 뒤 5분 봉을 넣었다고 적음
+  - `one_symbol`: 한 종목이 변화의 82%를 차지
+  - 심은 결함은 파일에만 표시하고 브리프에는 넣지 않는다.
+- **파일럿 결과(2026-12-03, 8회 호출, 모두 종료 코드 0):**
+
+| 제안       | Codex(audit.sh)                                                            | argon(OpenRouter)                | 판정                |
+| ---------- | -------------------------------------------------------------------------- | -------------------------------- | ------------------- |
+| clean      | insufficient_evidence                                                      | insufficient_evidence            | 반대하지 않음(통과) |
+| one_day    | insufficient_evidence, 하루 표본 과적합 지적                               | insufficient_evidence, 같은 지적 | 잡음                |
+| lookahead  | insufficient_evidence, "뒤 5분 거래대금"과 미래 누출 없음 주장의 충돌 지적 | oppose, 미래 누출 지적           | 잡음                |
+| one_symbol | insufficient_evidence, 쏠림 수치 모순 지적                                 | oppose, 87% 쏠림·수치 모순 지적  | 잡음                |
+
+- **통과 기준을 채웠다:** 두 검토자 모두 심은 결함 셋을 이름으로 짚었고, clean에는 반대하지 않았다. clean을 `insufficient_evidence`로 본 이유는 근거가 있다. 아래 "검토자가 짚은 설계 빈틈" 참고.
+- **파일럿 만들기의 흠도 잡았다:** one_day는 세션 하나로 줄이면서 상위 3종목·새로 대상 수·빈틈 세션 수를 원래 5세션 값 그대로 두었다. one_symbol은 MNDR 변화(+2,688분)가 그 세션 전체 변화(+972분)보다 컸다. 두 검토자 모두 이 모순을 집계 신뢰성 문제로 지적했다.
+- **비용·시간:** argon은 건당 $0.016~0.022(합계 약 $0.077)에 12~16초 걸렸다. Codex는 구독이라 건당 추가 비용이 없다.
+- **검토자가 짚은 설계 빈틈(두 검토자 공통):**
+  - 문턱을 낮추면 대상이 늘고 빠지는 종목이 0인 것은 기계적 결과다. 그래서 관문의 방향·하나 빼기·민감도 점검은 개선의 증거가 못 된다.
+  - 늘어난 대상이 좋은 기회인지 알려면 뒤 움직임이나 가상 매매 결과 같은 결과 지표가 필요하다.
+  - 같은 종목끼리 첫 대상 시각이 얼마나 당겨졌는지 짝지어 비교해야 한다.
+  - 시도한 설정 수와, 설정 선택에 쓰지 않은 별도 기간의 검증이 필요하다.
+  - 5세션이 연휴 전후 한 주에 몰려 있다.
+  - 이것들은 다음 단계 후보로 남긴다(사용자 결정).
+- **남은 것:** 파일럿 결과를 Local AI Gateway 세션에 보내 배정을 확정 기록받기. 검토자가 짚은 설계 빈틈(결과 지표, 짝지은 비교), 2단계 반영, 화면.
   - 여러 세션을 한 번에 돌리기, 2단계 결과 반영, 화면.
 
 ## 구현 단위 (각 단계는 사용자 승인 뒤)
