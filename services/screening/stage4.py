@@ -29,6 +29,8 @@ VERSION = "stage4-info-1"
 RULES_VERSION = "adr-0057-stage4-1"
 LABEL = "정보 만들기(4단계)"
 REQUESTED_BY_RUNNER = "stage4_auto"
+#: The once-a-night run over every candidate after the session closed (mondash 450).
+REQUESTED_BY_SWEEP = "post_close_sweep"
 SHORT_INTEREST_NOTE = "공매도 자료 없음: 자료가 생길 때까지 공매도 없이 진행한다(ADR 0057 4단계)."
 DILUTION_DATE_NOTE = "희석 분석은 뉴욕 날짜 기준이다: 그날 cutoff 뒤에 낸 공시가 들어 있을 수 있다."
 DILUTION_LATER_NOTE = (
@@ -38,10 +40,12 @@ FACT_NOTE = "4단계 결과는 사실이다. 가격대로 바꾸는 것은 5단�
 MAX_LEVELS = 50
 
 
-def request_note(verdict: Mapping[str, Any], now: datetime) -> dict[str, Any]:
+def request_note(
+    verdict: Mapping[str, Any], now: datetime, requested_by: str = REQUESTED_BY_RUNNER
+) -> dict[str, Any]:
     """Stored inside the check's result: who started it and the stage 2 verdict then."""
     return {
-        "requested_by": REQUESTED_BY_RUNNER,
+        "requested_by": requested_by,
         "requested_at_utc": utc_text(now),
         "stage2_outcome": verdict.get("outcome"),
         "stage2_reason": verdict.get("reason"),
@@ -52,7 +56,11 @@ def request_note(verdict: Mapping[str, Any], now: datetime) -> dict[str, Any]:
 
 def _requested_by(document: Mapping[str, Any]) -> str:
     note = (document.get("result") or {}).get("stage4")
-    if isinstance(note, Mapping) and note.get("requested_by") == REQUESTED_BY_RUNNER:
+    # The panel tells only automatic from the user's own; the stored note keeps which run.
+    if isinstance(note, Mapping) and note.get("requested_by") in (
+        REQUESTED_BY_RUNNER,
+        REQUESTED_BY_SWEEP,
+    ):
         return REQUESTED_BY_RUNNER
     return "user"
 

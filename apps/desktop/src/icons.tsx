@@ -175,6 +175,13 @@ export const ScreenerIcon = () => (
     <path d="M2 3h12L9.5 8.5V13l-3-1.5v-3z" />
   </Icon>
 );
+/** A calendar page: candidates by date (대시보드 451). */
+export const CalendarIcon = () => (
+  <Icon>
+    <rect x="2" y="3" width="12" height="11" rx="1.5" />
+    <path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3M5 9h1.5M9.5 9H11M5 11.5h1.5" />
+  </Icon>
+);
 export const RankingIcon = () => (
   <Icon>
     <path d="M1.5 14.5h13M2.5 14.5V9h3.5v5.5M6 14.5V5h4v9.5M10 14.5V7.5h3.5v7" />

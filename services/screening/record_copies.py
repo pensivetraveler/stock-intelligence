@@ -60,6 +60,9 @@ class RecordChoice:
     file: RecordFile | None
     # Other files that also hold a record for the session; they were not read.
     also_recorded_in: list[RecordFile] = field(default_factory=list)
+    # For a copy cut before the read's cutoff: whether its source was recording (a watch
+    # open) when the copy was made. None when the read was not cut by the copy.
+    recording_at_snapshot: bool | None = None
 
     def cut(self, moment: datetime) -> datetime:
         """`moment`, no later than what the chosen copy can know."""
@@ -82,6 +85,7 @@ class RecordChoice:
             "age_seconds": (
                 None if snapshot is None else round(max((now - snapshot).total_seconds(), 0.0), 1)
             ),
+            "recording_at_snapshot": self.recording_at_snapshot,
             "also_recorded_in": [
                 {"origin": item.origin, "device": item.device} for item in self.also_recorded_in
             ],

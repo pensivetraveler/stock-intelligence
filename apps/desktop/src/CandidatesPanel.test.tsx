@@ -46,6 +46,7 @@ function candidates(
       snapshot_at_utc: null,
       pulled_at_utc: null,
       age_seconds: null,
+      recording_at_snapshot: null,
       also_recorded_in: [],
     },
     watch_coverage: {
@@ -343,6 +344,7 @@ describe("CandidatesPanel", () => {
         snapshot_at_utc: "2026-11-09T15:00:00.000Z",
         pulled_at_utc: "2026-11-09T15:00:05.000Z",
         age_seconds: 1830,
+        recording_at_snapshot: true,
         also_recorded_in: [{ origin: "local" as const, device: "this_mac" }],
       },
       watch_coverage: {
@@ -366,6 +368,7 @@ describe("CandidatesPanel", () => {
     render(<CandidatesPanel api={api} onPick={vi.fn()} />);
     await screen.findByText(/copy from mini-pc, as of 10:00/);
     screen.getByText(/30m old/);
+    screen.getByText(/mini-pc was recording when the copy was made/);
     screen.getByText(/not pulled from the mini PC yet/);
     screen.getByText(/this_mac also holds this session's record/);
   });

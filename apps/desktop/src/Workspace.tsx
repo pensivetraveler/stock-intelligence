@@ -104,6 +104,7 @@ import { applyLive, type LiveSymbol, type RealtimeSocket } from "./realtime";
 import { AccountPanel } from "./AccountPanel";
 import { RankingsPanel } from "./RankingsPanel";
 import { ResearchPanel } from "./ResearchPanel";
+import { CandidateDaysScreen } from "./CandidateDaysScreen";
 import { CandidatesPanel, type ScreeningOverlay } from "./CandidatesPanel";
 import { ConditionSearchPanel } from "./ConditionSearchPanel";
 import { AgentPanel } from "./AgentPanel";
@@ -188,6 +189,7 @@ type Panel =
   | "watchlist"
   | "symbol"
   | "discover"
+  | "candidateDays"
   | "ledger"
   | "notes"
   | "tradeReview"
@@ -197,7 +199,7 @@ type SymbolTab = "quote" | "info";
 type DiscoverTab = "candidates" | "condition" | "research" | "rankings";
 type LabTab = "backtest" | "techniques";
 /** Work screens open beside the chart (the chart narrows) instead of over it. */
-const WORK_PANELS: readonly Panel[] = ["tradeReview", "lab"];
+const WORK_PANELS: readonly Panel[] = ["candidateDays", "tradeReview", "lab"];
 const NAV_COLLAPSED_KEY = "siw.navCollapsed";
 
 /** Per-chart view options that are not part of the saved layout. */
@@ -2046,6 +2048,7 @@ export function Workspace({
         watchlistFloating={floating.open}
         has={{
           discover: true,
+          candidateDays: Boolean(screeningApi?.sessions),
           tradeReview: Boolean(reviewApi),
           lab: Boolean(backtestApi || techniqueApi),
           notes: Boolean(agentApi),
@@ -2086,6 +2089,18 @@ export function Workspace({
           }
         />
       </section>
+
+      {panel === "candidateDays" && screeningApi?.sessions ? (
+        <section className="work-split" aria-label={t("panel.candidateDays")}>
+          <CandidateDaysScreen
+            api={screeningApi}
+            onPick={(listing) => chooseListing(listing)}
+            onShowLevels={setScreeningOverlay}
+            overlay={screeningOverlay}
+            onClose={() => setPanel(null)}
+          />
+        </section>
+      ) : null}
 
       {panel === "tradeReview" && reviewApi ? (
         <section className="work-split" aria-label={t("panel.tradeReview")}>

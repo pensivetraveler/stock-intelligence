@@ -184,3 +184,22 @@ def test_candidates_route_reports_the_record_source(tmp_path: Path) -> None:
     assert source["origin"] == "pulled" and source["device"] == "mini-pc"
     assert source["snapshot_at_utc"] == utc(snapshot) and source["age_seconds"] == 1800.0
     assert document["watch_coverage"]["gaps"][-1]["reason"] == "not_pulled"
+
+
+def test_a_copy_says_whether_its_source_was_recording_when_made(tmp_path: Path) -> None:
+    start = NEXT.pre_open_utc + timedelta(minutes=1)
+    pulled_watch(tmp_path, start)
+    cutoff = start + timedelta(minutes=25)
+    # Made while the watch was open (within its 30-minute renewal): recording then.
+    write_manifest(tmp_path, {CONDITION_FILE: start + timedelta(minutes=20)})
+    read, source = read_condition(tmp_path, NEXT, cutoff, CONDITION.name, now=cutoff)
+    assert source.recording_at_snapshot is True and not read.coverage.open_now
+    assert source.document(cutoff)["recording_at_snapshot"] is True
+    # Made after the watch went silent past its renewal: not recording then.
+    write_manifest(tmp_path, {CONDITION_FILE: start + timedelta(minutes=60)})
+    later = start + timedelta(minutes=90)
+    _, stale = read_condition(tmp_path, NEXT, later, CONDITION.name, now=later)
+    assert stale.recording_at_snapshot is False
+    # A copy newer than the cutoff did not cut the read.
+    _, whole = read_condition(tmp_path, NEXT, start + timedelta(minutes=10), CONDITION.name)
+    assert whole.recording_at_snapshot is None

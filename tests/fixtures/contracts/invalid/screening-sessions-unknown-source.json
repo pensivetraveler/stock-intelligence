@@ -1,0 +1,8 @@
+{
+  "kind": "screening_sessions",
+  "schema_version": "0.1",
+  "condition_name": "SIW_당일급등주",
+  "latest_session_date": "2026-12-01",
+  "created_at_utc": "2026-12-01T15:00:00.000Z",
+  "sessions": [{ "session_date": "2026-12-01", "sources": ["guess"] }]
+}

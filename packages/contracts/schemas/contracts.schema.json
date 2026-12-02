@@ -280,6 +280,9 @@
       "$ref": "#/$defs/ScreeningCandidates"
     },
     {
+      "$ref": "#/$defs/ScreeningSessions"
+    },
+    {
       "$ref": "#/$defs/ScreeningCheck"
     },
     {
@@ -12204,6 +12207,7 @@
             "snapshot_at_utc",
             "pulled_at_utc",
             "age_seconds",
+            "recording_at_snapshot",
             "also_recorded_in"
           ],
           "description": "ADR 0059 §2: which machine's condition record was read. One file per session, never merged: this Mac's own (`local`) or a read-only copy pulled from the mini PC (`pulled`). A copy is read only up to its snapshot; the rest of the window is a `not_pulled` gap.",
@@ -12226,6 +12230,10 @@
               "type": ["number", "null"],
               "minimum": 0,
               "description": "How long before this response the copy was made."
+            },
+            "recording_at_snapshot": {
+              "type": ["boolean", "null"],
+              "description": "When the read was cut at the copy's snapshot: whether the source machine was recording (a watch open) when the copy was made. `watch_coverage.open_now` is then false, since this Mac cannot know the present. Null when the copy did not cut the read."
             },
             "also_recorded_in": {
               "type": "array",
@@ -12609,6 +12617,63 @@
               },
               "stage4": {
                 "$ref": "#/$defs/ScreeningStage4"
+              }
+            }
+          }
+        }
+      }
+    },
+    "ScreeningSessions": {
+      "description": "대시보드 451: US sessions with a screening record, newest first — a condition watch (ADR 0051) in this Mac's record or a pulled copy (ADR 0059 §2) overlapping the session window, a symbol the user added, or a stored check. No session after latest_session_date (today's, or the latest before today, in New York). Lists days only; each day is read with GET /v1/screening/candidates?session_date=. Not an order.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "schema_version",
+        "condition_name",
+        "latest_session_date",
+        "created_at_utc",
+        "sessions"
+      ],
+      "properties": {
+        "kind": {
+          "const": "screening_sessions"
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "condition_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "latest_session_date": {
+          "type": ["string", "null"],
+          "format": "date"
+        },
+        "created_at_utc": {
+          "$ref": "#/$defs/UtcTimestamp"
+        },
+        "sessions": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["session_date", "sources"],
+            "properties": {
+              "session_date": {
+                "type": "string",
+                "format": "date"
+              },
+              "sources": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 3,
+                "uniqueItems": true,
+                "items": {
+                  "enum": ["condition", "manual", "checks"]
+                }
               }
             }
           }
@@ -14111,7 +14176,7 @@
                 },
                 "requested_by": {
                   "enum": ["stage4_auto", "user"],
-                  "description": "stage4_auto: started by the stage 4 runner once stage 2 passed; user: run from the panel (its result is reused, not run again)."
+                  "description": "stage4_auto: started by the stage 4 runner (during the session once stage 2 passed, or by the post-close sweep over every candidate); user: run from the panel (its result is reused, not run again)."
                 },
                 "analysis_as_of": {
                   "type": "string",
@@ -14200,7 +14265,7 @@
                 },
                 "requested_by": {
                   "enum": ["stage4_auto", "user"],
-                  "description": "stage4_auto: started by the stage 4 runner once stage 2 passed; user: run from the panel (its result is reused, not run again)."
+                  "description": "stage4_auto: started by the stage 4 runner (during the session once stage 2 passed, or by the post-close sweep over every candidate); user: run from the panel (its result is reused, not run again)."
                 },
                 "data_until_utc": {
                   "oneOf": [
@@ -14317,7 +14382,7 @@
     },
     "ScreeningStage4Request": {
       "type": "object",
-      "description": "ADR 0057 §4 (U-c): kept in a check's result when the stage 4 runner started it — who asked, when, and the stage 2 verdict at that time.",
+      "description": "ADR 0057 §4 (U-c): kept in a check's result when the stage 4 runner started it — who asked, when, and the stage 2 verdict at that time. `post_close_sweep` (mondash 450) is the run over every candidate after the session closed, stage 2 excluded ones included.",
       "additionalProperties": false,
       "required": [
         "requested_by",
@@ -14329,13 +14394,14 @@
       ],
       "properties": {
         "requested_by": {
-          "const": "stage4_auto"
+          "enum": ["stage4_auto", "post_close_sweep"],
+          "description": "stage4_auto: during the session, once stage 2 passed; post_close_sweep: after the close, every candidate. The candidates panel shows both as automatic."
         },
         "requested_at_utc": {
           "$ref": "#/$defs/UtcTimestamp"
         },
         "stage2_outcome": {
-          "enum": ["passed"]
+          "enum": ["passed", "excluded_today"]
         },
         "stage2_reason": {
           "type": "string",

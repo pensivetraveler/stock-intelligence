@@ -2873,9 +2873,10 @@
 - **변경:** 희석·장외 체결 실행을 라우트 밖 `DilutionChecks`(`screening_routes.py`)·`OffExchangeChecks`(`screening_off_exchange_routes.py`)로 옮겨 라우트와 실행기가 같이 쓴다(응답은 그대로). 실행기가 만든 검사는 `result.stage4`(계약 `$defs/ScreeningStage4Request`)에 요청자·시각·그때의 2단계 판정을 남긴다.
 - **API·패널:** 후보 목록 `candidates[].stage4`(계약 `$defs/ScreeningStage4`: 희석 공급 가격, 장외 체결 봉우리, 공매도 `available: false`, 부분마다 cutoff·생성 시각, `as_of` 뒤 검사는 뺌). '오늘의 후보' "정보(4단계)" 열.
 - **시험:** `tests/screening/test_stage4.py` 11개, 패널 테스트 1개, fixture `screening-candidates-stage4.json`.
-- **미확인:** 실제 분석기·Alpaca 키로 장중 실행(배포·재시작 뒤), 후보가 많은 날의 희석 처리량. 세션 뒤 실행과 오류 자동 재시도는 하지 않는다.
+- **미확인:** 실제 분석기·Alpaca 키로 장중 실행(배포·재시작 뒤), 후보가 많은 날의 희석 처리량. 세션 뒤 실행과 오류 자동 재시도는 하지 않는다(→ 11-28 재시도, 12-01 장 마감 후 쓸기로 바뀜).
 - **2026-11-26 확인(mondash -192·-283 닫음):** 11-20·11-23·11-24 장중 실제 분석기·Alpaca로 자동 실행됐다(희석 55/93/84건, 대기→결과 중앙값 34~39초·최대 356초, 밀림 없음. 장외 체결 ok 94/85). 규칙만 결과는 늘 `llm_disabled` 하나로 불완전이다(설계대로, 293건 중 `ok` 0). 분석기의 공시 `index.json` 404 실패(하루 4~6건)는 분석기 67d33ae(`[요청 #SIW-dil-5]`)로 고쳤다.
 - **실패한 희석 분석 다시 요청(2026-11-28, mondash 430, 사용자 승인):** 4단계 실행기는 분석기가 `failed`로 끝낸 분석(SEC 503/504 재시도 소진 등)을 실패 5분 뒤부터 세션당 2번까지 다시 요청한다. 새 검사의 `result.stage4.retry_of_check_id`(계약 선택 필드)가 실패한 검사를 가리킨다. `blocked`·SIW 쪽 오류는 다시 요청하지 않는다. 시험 `tests/screening/test_stage4.py` 3개.
+- **장 마감 후 쓸기(2026-12-01, mondash 450, 사용자 승인):** 4단계 실행기가 장 마감 뒤 다음 장 전까지 마감한 세션의 후보 전부(2단계 "오늘 제외"·수동 추가 포함)에 희석 규칙만을 하나씩 요청한다. 결과가 있으면 건너뛰고 `failed`는 다시 요청 규칙을 따른다. 요청 메모 `requested_by: post_close_sweep`(계약 enum 추가, `stage2_outcome`에 `excluded_today`). 미니PC 사본이 마감 전 것이면 기다린다. 장외 체결·LLM은 하지 않는다. 시험 `tests/screening/test_stage4.py` 3개 추가, 장 밖 시험 1개 변경. **미확인:** 실제 밤 쓸기의 종목 수·소요 시간(첫 밤 뒤 로그·검사 시각으로 확인).
 - **'규칙만' 표시(2026-11-26, mondash -353, 사용자 승인):** 희석 결과가 `llm_disabled` 하나만으로 불완전하면 패널은 "일부만" 대신 "규칙만"이라고 한다. 다른 사유(`sec_fetch_failed` 등)가 섞이면 그대로 "일부만". 판정은 `services/screening/dilution.py`의 `rules_only_incomplete`, API는 후보 목록 `checks.dilution.rules_only_incomplete`와 `stage4.dilution.rules_only_incomplete`(계약 필드 추가). 검사 상태(`incomplete`)와 저장 문서는 바꾸지 않는다.
 
 ## 기법 자료 조회·카드 추출 백엔드(ADR 0056 L1·L2) — 2026-11-14
@@ -3717,3 +3718,26 @@
 - **사용자 결정:** "설치해"(SIW 운영 인프라 세션). ADR 0059 2단계의 받기를 주기 실행으로 바꾼다.
 - **변경:** `python -m services.collector.launchd install|uninstall|status|print --host <미니PC> --data-dir <절대 경로>`. LaunchAgent `com.siw.collector.pull-records`가 `services.collector.pull_records`를 로그인 때와 `StartInterval`(기본 300초, 최소 60초)마다 실행한다. `KeepAlive`와 환경 변수는 없다. 로그는 `~/Library/Logs/siw/pull-records.log`. 런북 4b절·ADR 0059에 적었다.
 - **시험:** `tests/collector/test_launchd.py`(plist 내용, 설치·해제·상태, 인자 검사; launchctl은 가짜).
+
+## 날짜별 '오늘의 후보' 페이지 — 2026-12-02 (mondash #451)
+
+- **요청:** SIW 종목 선정 세션 [요청 #sel-hub-6]. 사용자 원문 "오늘의 후보는 각 날짜별로 확인할 수 있는 기능이 필요해. 종목 발굴과 별개로 페이지를 구성해도 좋아." 계획 승인 12-01 "계획대로 진행".
+- **변경:**
+  - API `GET /v1/screening/sessions?limit=`(기본 120, 최대 500): 기록 있는 세션을 최신순으로 준다. 기록 = 조건 기록(Mac 파일·미니PC 사본, 사본은 백업 시각까지, 닫히지 않은 구독은 마지막 이벤트 또는 32분), 직접 추가, 저장된 검사. 오늘(뉴욕) 세션 뒤와 세션 아닌 날은 빼고, 날마다 어느 기록인지(`sources`) 적는다. `services/screening/session_dates.py`, `ScreeningStore.manual_dates()`·`check_dates()`.
+  - 계약 `ScreeningSessions`(`kind: screening_sessions`), fixture valid 1·invalid 1.
+  - 앱: 작업 화면 "날짜별 후보"(`CandidateDaysScreen.tsx`, 사이드바 발굴 묶음). 왼쪽 날짜 목록(오늘 세션·기록 있는 날·다른 거래일 입력), 오른쪽 `CandidatesPanel`(`sessionDate`·`readOnly`·`title` 속성 추가).
+  - 지난 날짜(`readOnly`): 모두 검사·새로 고침·종목 추가·행별 "검사"·다시 보기·LLM 버튼이 없다. 대기 중 검사는 저장된 결과만 연다. 3단계는 한 번만 읽는다(흐름 API가 post_close에서 자름). `as_of`는 정오 전환 때만 보낸다 — 없으면 API가 cutoff를 `min(now, post_close)`로 잡는다.
+- **시험:** `tests/screening/test_session_dates.py`(5개), `CandidateDaysScreen.test.tsx`(3개). `scripts/verify.sh` 결과는 PR에 적는다.
+- **안 한 것:** 5단계 가격대 표시 — 계산 모듈(`price_levels.py`)만 있고 API·계약이 없다. 요청 세션 회신(12-02): 이번 PR에서 빼고 "5단계 가격대: 아직 표시 없음(후속)" 한 줄만 둔다. 5단계 API·계약은 6단계 계약(대시보드 359)과 함께 따로 설계한다.
+- **남은 것:** 상주 API·Research 설치본은 병합·배포 전까지 옛 코드다(배포는 운영 인프라 세션).
+
+## 미니PC 로컬 LLM 검토·설치 계획 — 2026-12-02 (ADR 0062, mondash #447)
+
+- **요청:** SIW 운영 인프라 세션(사용자 12-01 지시). 사용자 후보 문서(Gemma 4 26B-A4B / gpt-oss-20b / Qwen3.6-35B-A3B, 실측 없음)를 미니PC 실제 상태와 대조하고 설치 계획을 세운다. 코드 변경 없음.
+- **실측(읽기 전용, 뉴욕 장중이라 가벼운 조회만):** OS가 보는 RAM 9.5GiB(BIOS가 780M에 6GB 고정 배정), 사용 가능 3.7GiB, SIW 서비스 셋 합 약 250MiB, 남은 gdm 로그인 화면 세션 6개(gnome-shell 합 2.9GiB 중 일부), `/data` 없음, Ollama·ROCm 없음, Mesa Vulkan 25.2.8 있음.
+- **변경:** ADR 0062(proposed), 런북 8절(설치·상한·시간 창·측정·되돌리기 명령), 6절에 BIOS 고정 배정 확인 한 줄.
+- **시험:** 런북의 유닛 다섯 개를 미니PC `systemd-analyze verify`(systemd 255)로 검사 — 경고 없음. 시간 창 스크립트의 경계(월 03:29 허용·03:30 거부, 금 20:14 거부·20:15 허용, 토 허용)를 미니PC `sh`로 확인. 설치·측정은 미실행(조건 미충족).
+- **모델 배정 회신(`[회신 #siw-infra-1]`, 12-02):** 클라우드 배정 유지(NIR luna 월 약 $1.2라 절감 폭이 작고 로컬 품질 근거 없음). 로컬은 증설·GPU 실측 뒤 오프라인 대체 후보로만 평가, `models eval`에 `local:` 경로는 실측 뒤 요청. ③ 한국어 요약은 클라우드 배정을 따로 요청.
+- **사용자 확정(12-02, "그렇게 확정"):** 클라우드 유지, 로컬은 32GB 증설 뒤 오프라인 대체 후보로 측정만, 측정 전 OpenRouter 후보 평가 먼저. 런타임 선설치 안 함. ADR 0062 accepted(방향).
+- **OpenRouter 후보 평가(`[회신 #siw-infra-2]`, 12-02):** `nir-judge-6` 33건, 기준 luna 1.0. gemma-4-26b-a4b 0.985(2000토큰, 5.0초), gpt-oss-20b 0.987(8000토큰 필요, 24.4초), qwen3.6-35b-a3b 0.994(public만, 8000토큰, 35.8초). 로컬 측정 순서: gemma4:26b → gpt-oss:20b, qwen 제외(ADR 0062).
+- **남은 것:** 32GB·2TB 증설(#263), 증설 뒤 측정(#455).
