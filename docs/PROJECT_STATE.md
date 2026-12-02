@@ -3781,3 +3781,11 @@
 - **검사:** `uv run pytest -q tests/screening/test_stage6_script.py tests/contracts`, `ruff check`·`ruff format --check`·`mypy`, `pnpm contracts:generate`(생성 타입 갱신).
 - **주문 실행 세션 합의:** `[회신 #sel-stage6-1]`의 다섯 가지 변경을 반영했다. 그 세션이 사용자에게 Q1(돌파 지정가 여유)·Q2(갭 하락 매도 지정가)·Q3(none이 된 걸린 매수 취소/유지)를 올린다.
 - **남은 것:** 스크립트 API(리비전 목록 포함, 453과 함께), 실행기 쪽 받기·실행(373).
+
+## 2026-12-03 5단계 가격대 API·6단계 스크립트 API와 저장(ADR 0057, 대시보드 453·486)
+
+- **사용자 승인:** "승인"(12-03, 453과 486을 함께).
+- **한 일:** `GET /v1/screening/levels`(계약 `ScreeningLevels`, 저장 안 함), `GET /v1/screening/script`(종목별 최신 리비전, 세션 중에는 다시 만들어 바뀐 것만 새 리비전으로 저장)와 `GET /v1/screening/script/revisions`(모든 리비전, 계약 `ScreeningScriptList`). 저장은 `screening.sqlite3` `scripts` 표, 덧붙이기만. 코드 `services/api/screening_script_routes.py`, `services/screening/store.py`. 자세한 내용은 [ADR 0057](decisions/0057-selection-flow-seven-stages.md) 5단계 "5단계 가격대 API"와 6단계 "스크립트 API와 저장".
+- **하지 않은 것:** 패널 표시(날짜별 페이지 451에 붙이기), 사용자가 장중에 고친 매수가 입력, 실행기 쪽 받기(373).
+- **검사:** `uv run pytest -q tests/screening/test_script_routes.py`(4개), `./scripts/verify.sh`.
+- **남은 것:** 가격대·스크립트 패널 표시, 실제 세션에서 API 확인(장중, 외부 시세는 기존 Alpaca 설정 그대로).

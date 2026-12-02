@@ -96,7 +96,9 @@ export type StockIntelligenceWorkstationContractsV01 =
   | ScreeningSessions
   | ScreeningCheck
   | ScreeningFlowWatch
-  | ScreeningScript;
+  | ScreeningScript
+  | ScreeningLevels
+  | ScreeningScriptList;
 export type SchemaVersion = "0.1";
 export type Identifier = string;
 export type UtcTimestamp = string;
@@ -12836,4 +12838,744 @@ export interface ScreeningScript {
         string,
         string,
       ];
+}
+/**
+ * ADR 0057 §5: one candidate's stage 5 price levels at the newest closed minute (or as_of), from its session 1m bars ending by then, its stage 4 checks made by then and its stage 2 strategy. Proposals only, not stored; no order is placed.
+ */
+export interface ScreeningLevels {
+  kind: "screening_levels";
+  schema_version: SchemaVersion;
+  symbol: string;
+  instrument_id: null | Identifier;
+  /**
+   * New York session date.
+   */
+  session_date: string;
+  as_of_utc: UtcTimestamp;
+  created_at_utc: UtcTimestamp;
+  /**
+   * ok: levels made. unsupported: not in the symbol list. stage2_excluded: excluded for the day at stage 2. no_strategy: stage 2 gave no strategy. error: bars could not be read.
+   */
+  status: "ok" | "unsupported" | "stage2_excluded" | "no_strategy" | "error";
+  reason: string | null;
+  stage2: {
+    outcome: string | null;
+    material: string | null;
+    strategy: "normal" | "conservative" | null;
+  };
+  stage4: {
+    state: string | null;
+    dilution_check_id: number | null;
+    off_exchange_check_id: number | null;
+  };
+  levels: null | {
+    version: string;
+    rules: string;
+    as_of_utc: UtcTimestamp;
+    /**
+     * New York session date.
+     */
+    session_date: string;
+    strategy: "normal" | "conservative";
+    market: {
+      price: null | NonNegativeDecimalString;
+      price_bar_utc: null | UtcTimestamp;
+      day_high: null | NonNegativeDecimalString;
+      bars_used: number;
+      bars_after_as_of_ignored: number;
+      [k: string]: unknown;
+    };
+    /**
+     * @maxItems 500
+     */
+    pressure_above: {
+      [k: string]: unknown;
+    }[];
+    /**
+     * @maxItems 500
+     */
+    supports_below: {
+      [k: string]: unknown;
+    }[];
+    sources: {
+      dilution: {
+        [k: string]: unknown;
+      };
+      off_exchange: {
+        [k: string]: unknown;
+      };
+      [k: string]: unknown;
+    };
+    frames: {
+      pullback: {
+        state: "set" | "none";
+        reason: string | null;
+        buy: {
+          [k: string]: unknown;
+        } | null;
+        /**
+         * @maxItems 20
+         */
+        notes:
+          | []
+          | [string]
+          | [string, string]
+          | [string, string, string]
+          | [string, string, string, string]
+          | [string, string, string, string, string]
+          | [string, string, string, string, string, string]
+          | [string, string, string, string, string, string, string]
+          | [string, string, string, string, string, string, string, string]
+          | [
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+            ]
+          | [
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+            ]
+          | [
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+            ]
+          | [
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+            ]
+          | [
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+            ]
+          | [
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+            ]
+          | [
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+            ]
+          | [
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+            ]
+          | [
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+            ]
+          | [
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+            ]
+          | [
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+            ]
+          | [
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+            ];
+        [k: string]: unknown;
+      };
+      breakout: {
+        state: "set" | "none";
+        reason: string | null;
+        buy: {
+          [k: string]: unknown;
+        } | null;
+        /**
+         * @maxItems 20
+         */
+        notes:
+          | []
+          | [string]
+          | [string, string]
+          | [string, string, string]
+          | [string, string, string, string]
+          | [string, string, string, string, string]
+          | [string, string, string, string, string, string]
+          | [string, string, string, string, string, string, string]
+          | [string, string, string, string, string, string, string, string]
+          | [
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+            ]
+          | [
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+            ]
+          | [
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+            ]
+          | [
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+            ]
+          | [
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+            ]
+          | [
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+            ]
+          | [
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+            ]
+          | [
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+            ]
+          | [
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+            ]
+          | [
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+            ]
+          | [
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+            ]
+          | [
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+              string,
+            ];
+        [k: string]: unknown;
+      };
+    };
+    /**
+     * @maxItems 20
+     */
+    notes:
+      | []
+      | [string]
+      | [string, string]
+      | [string, string, string]
+      | [string, string, string, string]
+      | [string, string, string, string, string]
+      | [string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string, string, string]
+      | [
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+        ]
+      | [
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+        ]
+      | [
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+        ]
+      | [
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+        ]
+      | [
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+        ]
+      | [
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+        ]
+      | [
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+        ]
+      | [
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+        ]
+      | [
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+        ]
+      | [
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+        ]
+      | [
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+        ];
+    [k: string]: unknown;
+  };
+}
+/**
+ * ADR 0057 §6: stage 6 scripts of a session. GET /v1/screening/script gives each candidate's newest revision; /v1/screening/script/revisions every revision of one symbol, oldest first. Revisions are only added, never overwritten.
+ */
+export interface ScreeningScriptList {
+  kind: "screening_scripts";
+  schema_version: SchemaVersion;
+  /**
+   * New York session date.
+   */
+  session_date: string;
+  created_at_utc: UtcTimestamp;
+  /**
+   * True when the scripts were rebuilt at the newest closed minute before answering (during the session); a changed script was stored as a new revision.
+   */
+  refreshed: boolean;
+  symbol: null | string;
+  /**
+   * @maxItems 2000
+   */
+  scripts: ScreeningScript[];
+  /**
+   * @maxItems 500
+   */
+  skipped: {
+    symbol: string;
+    status: "unsupported" | "stage2_excluded" | "no_strategy" | "error";
+    reason: string;
+  }[];
 }

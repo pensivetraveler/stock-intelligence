@@ -290,6 +290,12 @@
     },
     {
       "$ref": "#/$defs/ScreeningScript"
+    },
+    {
+      "$ref": "#/$defs/ScreeningLevels"
+    },
+    {
+      "$ref": "#/$defs/ScreeningScriptList"
     }
   ],
   "$defs": {
@@ -15415,6 +15421,373 @@
           "items": {
             "type": "string",
             "maxLength": 400
+          }
+        }
+      }
+    },
+    "ScreeningLevels": {
+      "description": "ADR 0057 §5: one candidate's stage 5 price levels at the newest closed minute (or as_of), from its session 1m bars ending by then, its stage 4 checks made by then and its stage 2 strategy. Proposals only, not stored; no order is placed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "schema_version",
+        "symbol",
+        "instrument_id",
+        "session_date",
+        "as_of_utc",
+        "created_at_utc",
+        "status",
+        "reason",
+        "stage2",
+        "stage4",
+        "levels"
+      ],
+      "properties": {
+        "kind": {
+          "const": "screening_levels"
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "symbol": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9.]{0,9}$"
+        },
+        "instrument_id": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/Identifier"
+            }
+          ]
+        },
+        "session_date": {
+          "type": "string",
+          "format": "date",
+          "description": "New York session date."
+        },
+        "as_of_utc": {
+          "$ref": "#/$defs/UtcTimestamp"
+        },
+        "created_at_utc": {
+          "$ref": "#/$defs/UtcTimestamp"
+        },
+        "status": {
+          "enum": [
+            "ok",
+            "unsupported",
+            "stage2_excluded",
+            "no_strategy",
+            "error"
+          ],
+          "description": "ok: levels made. unsupported: not in the symbol list. stage2_excluded: excluded for the day at stage 2. no_strategy: stage 2 gave no strategy. error: bars could not be read."
+        },
+        "reason": {
+          "type": ["string", "null"],
+          "maxLength": 400
+        },
+        "stage2": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["outcome", "material", "strategy"],
+          "properties": {
+            "outcome": {
+              "type": ["string", "null"],
+              "maxLength": 40
+            },
+            "material": {
+              "type": ["string", "null"],
+              "maxLength": 40
+            },
+            "strategy": {
+              "enum": ["normal", "conservative", null]
+            }
+          }
+        },
+        "stage4": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["state", "dilution_check_id", "off_exchange_check_id"],
+          "properties": {
+            "state": {
+              "type": ["string", "null"],
+              "maxLength": 40
+            },
+            "dilution_check_id": {
+              "type": ["integer", "null"],
+              "minimum": 1
+            },
+            "off_exchange_check_id": {
+              "type": ["integer", "null"],
+              "minimum": 1
+            }
+          }
+        },
+        "levels": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "description": "services/screening/price_levels.py output (version stage5-levels-1): per entry frame the buy price, first take-profit, stop, trailing and size with the reason for each, the sell pressure above and supports below, and the stage 4 sources used.",
+              "required": [
+                "version",
+                "rules",
+                "as_of_utc",
+                "session_date",
+                "strategy",
+                "market",
+                "pressure_above",
+                "supports_below",
+                "sources",
+                "frames",
+                "notes"
+              ],
+              "properties": {
+                "version": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "rules": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "as_of_utc": {
+                  "$ref": "#/$defs/UtcTimestamp"
+                },
+                "session_date": {
+                  "type": "string",
+                  "format": "date",
+                  "description": "New York session date."
+                },
+                "strategy": {
+                  "enum": ["normal", "conservative"]
+                },
+                "market": {
+                  "type": "object",
+                  "required": [
+                    "price",
+                    "price_bar_utc",
+                    "day_high",
+                    "bars_used",
+                    "bars_after_as_of_ignored"
+                  ],
+                  "properties": {
+                    "price": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "$ref": "#/$defs/NonNegativeDecimalString"
+                        }
+                      ]
+                    },
+                    "price_bar_utc": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "$ref": "#/$defs/UtcTimestamp"
+                        }
+                      ]
+                    },
+                    "day_high": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "$ref": "#/$defs/NonNegativeDecimalString"
+                        }
+                      ]
+                    },
+                    "bars_used": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "bars_after_as_of_ignored": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                },
+                "pressure_above": {
+                  "type": "array",
+                  "maxItems": 500,
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "supports_below": {
+                  "type": "array",
+                  "maxItems": 500,
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "sources": {
+                  "type": "object",
+                  "required": ["dilution", "off_exchange"],
+                  "properties": {
+                    "dilution": {
+                      "type": "object"
+                    },
+                    "off_exchange": {
+                      "type": "object"
+                    }
+                  }
+                },
+                "frames": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["pullback", "breakout"],
+                  "properties": {
+                    "pullback": {
+                      "type": "object",
+                      "required": ["state", "reason", "buy", "notes"],
+                      "properties": {
+                        "state": {
+                          "enum": ["set", "none"]
+                        },
+                        "reason": {
+                          "type": ["string", "null"],
+                          "maxLength": 400
+                        },
+                        "buy": {
+                          "type": ["object", "null"]
+                        },
+                        "notes": {
+                          "type": "array",
+                          "maxItems": 20,
+                          "items": {
+                            "type": "string",
+                            "maxLength": 400
+                          }
+                        }
+                      }
+                    },
+                    "breakout": {
+                      "type": "object",
+                      "required": ["state", "reason", "buy", "notes"],
+                      "properties": {
+                        "state": {
+                          "enum": ["set", "none"]
+                        },
+                        "reason": {
+                          "type": ["string", "null"],
+                          "maxLength": 400
+                        },
+                        "buy": {
+                          "type": ["object", "null"]
+                        },
+                        "notes": {
+                          "type": "array",
+                          "maxItems": 20,
+                          "items": {
+                            "type": "string",
+                            "maxLength": 400
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "notes": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 400
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "ScreeningScriptList": {
+      "description": "ADR 0057 §6: stage 6 scripts of a session. GET /v1/screening/script gives each candidate's newest revision; /v1/screening/script/revisions every revision of one symbol, oldest first. Revisions are only added, never overwritten.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "schema_version",
+        "session_date",
+        "created_at_utc",
+        "refreshed",
+        "symbol",
+        "scripts",
+        "skipped"
+      ],
+      "properties": {
+        "kind": {
+          "const": "screening_scripts"
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "session_date": {
+          "type": "string",
+          "format": "date",
+          "description": "New York session date."
+        },
+        "created_at_utc": {
+          "$ref": "#/$defs/UtcTimestamp"
+        },
+        "refreshed": {
+          "type": "boolean",
+          "description": "True when the scripts were rebuilt at the newest closed minute before answering (during the session); a changed script was stored as a new revision."
+        },
+        "symbol": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9.]{0,9}$"
+            }
+          ]
+        },
+        "scripts": {
+          "type": "array",
+          "maxItems": 2000,
+          "items": {
+            "$ref": "#/$defs/ScreeningScript"
+          }
+        },
+        "skipped": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["symbol", "status", "reason"],
+            "properties": {
+              "symbol": {
+                "type": "string",
+                "pattern": "^[A-Z][A-Z0-9.]{0,9}$"
+              },
+              "status": {
+                "enum": [
+                  "unsupported",
+                  "stage2_excluded",
+                  "no_strategy",
+                  "error"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "maxLength": 400
+              }
+            }
           }
         }
       }
