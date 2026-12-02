@@ -54,6 +54,10 @@ interface PriceChartProps {
   volume: VolumePoint[];
   /** US day-market candles, drawn as their own series in their own colors (ADR 0030). */
   dayMarket?: CandlePoint[];
+  /** Live candles from Alpaca's SIP stream, drawn on top in their own style (ADR 0063). */
+  live?: CandlePoint[];
+  /** Volume of the live candles. */
+  liveVolume?: VolumePoint[];
   /** Pre-market candles drawn see-through behind the daily candles (ADR 0041); the
    * newest one's high also gets a price line. */
   premarketBars?: PremarketBar[];
@@ -120,6 +124,8 @@ function nearestCandle(points: CandlePoint[], time: number): CandlePoint {
 }
 
 const NO_LEVELS: ChartPriceLevel[] = [];
+const NO_CANDLES: CandlePoint[] = [];
+const NO_VOLUME: VolumePoint[] = [];
 
 const LINE_STYLE: Record<LineStyleName, LineStyle> = {
   solid: LineStyle.Solid,
@@ -140,6 +146,8 @@ export function PriceChart({
   candles,
   volume,
   dayMarket = [],
+  live = NO_CANDLES,
+  liveVolume = NO_VOLUME,
   premarketBars = [],
   premarketLabel = "PM High",
   priceLevels = NO_LEVELS,
@@ -169,6 +177,8 @@ export function PriceChart({
   const candleSeries = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const dayMarketSeries = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const volumeSeries = useRef<ISeriesApi<"Histogram"> | null>(null);
+  const liveSeries = useRef<ISeriesApi<"Candlestick"> | null>(null);
+  const liveVolumeSeries = useRef<ISeriesApi<"Histogram"> | null>(null);
   const markerLayer = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   const premarketSeries = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const seeThroughDay = premarketBars.length > 0;
@@ -275,6 +285,23 @@ export function PriceChart({
     });
     volumeSeries.current.priceScale().applyOptions({
       scaleMargins: { top: 0.8, bottom: 0 },
+    });
+    // Live candles last, so they sit on top; colors come per point (forming or closed).
+    liveSeries.current = instance.addSeries(CandlestickSeries, {
+      upColor: COLORS.liveUpFill,
+      downColor: COLORS.liveDownFill,
+      wickUpColor: COLORS.liveUp,
+      wickDownColor: COLORS.liveDown,
+      borderVisible: true,
+      borderUpColor: COLORS.liveUp,
+      borderDownColor: COLORS.liveDown,
+      priceLineVisible: false,
+    });
+    liveVolumeSeries.current = instance.addSeries(HistogramSeries, {
+      priceFormat: { type: "volume" },
+      priceScaleId: "",
+      priceLineVisible: false,
+      lastValueVisible: false,
     });
     chart.current = instance;
 
@@ -470,6 +497,18 @@ export function PriceChart({
       })),
     );
   }, [dayMarket]);
+
+  useEffect(() => {
+    liveSeries.current?.setData(
+      live.map((point) => ({ ...point, time: point.time as UTCTimestamp })),
+    );
+    liveVolumeSeries.current?.setData(
+      liveVolume.map((point) => ({
+        ...point,
+        time: point.time as UTCTimestamp,
+      })),
+    );
+  }, [live, liveVolume]);
 
   useEffect(() => {
     premarketSeries.current?.setData(

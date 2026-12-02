@@ -94,6 +94,8 @@ export interface MarketApi {
     onEvent: (event: RealtimeEvent) => void,
     source?: LiveSource,
   ): RealtimeSocket;
+  /** Live 1m bars from Alpaca's SIP stream for the charts' last candle (ADR 0063). */
+  openLiveBars?(onEvent: (event: RealtimeEvent) => void): RealtimeSocket;
   /** Broker reference data and active buying warnings for one stock. */
   stockInfo(instrumentId: string): Promise<StockInfo>;
   /** The broker's USD/KRW reference rate. */
@@ -474,6 +476,12 @@ export function createMarketApi(
       const query = source === "meritz" ? "?source=meritz" : "";
       return openRealtime(
         `${baseUrl.replace(/^http/, "ws")}/v1/realtime${query}`,
+        onEvent,
+      );
+    },
+    openLiveBars(onEvent) {
+      return openRealtime(
+        `${baseUrl.replace(/^http/, "ws")}/v1/realtime?source=alpaca`,
         onEvent,
       );
     },

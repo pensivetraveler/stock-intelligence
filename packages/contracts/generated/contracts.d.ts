@@ -103,7 +103,7 @@ export type NonNegativeDecimalString = string;
 export type Side = "buy" | "sell";
 export type DecimalString = string;
 /**
- * One event relayed from the broker's realtime stream to the app. Trade and order book frames can be dropped by the broker (no sequence numbers); order events are lossless only within one connection.
+ * One event relayed from a realtime stream to the app (a broker's, or Alpaca's for live chart bars). Trade and order book frames can be dropped by the broker (no sequence numbers); order events are lossless only within one connection.
  */
 export type RealtimeEvent = {
   kind: "realtime_event";
@@ -159,6 +159,31 @@ export type RealtimeEvent1 =
       event: "ledger_synced";
       stored_new: number;
       conflicts: number;
+    }
+  | {
+      kind: "realtime_event";
+      schema_version: SchemaVersion;
+      event: "live_bar";
+      source_id: "alpaca-sip-stream";
+      feed: "sip";
+      symbol: string;
+      instrument_id: null | Identifier;
+      timeframe: "1m";
+      interval_start_utc: UtcTimestamp;
+      interval_end_utc: UtcTimestamp;
+      open: NonNegativeDecimalString;
+      high: NonNegativeDecimalString;
+      low: NonNegativeDecimalString;
+      close: NonNegativeDecimalString;
+      volume: NonNegativeDecimalString;
+      trade_count: number;
+      state: "forming" | "closed";
+      origin: "trades" | "bar" | "updated_bar";
+      /**
+       * When this connection's subscription to the symbol was confirmed. Minutes before it are not built from trades.
+       */
+      stream_since_utc: string;
+      received_at_utc: UtcTimestamp;
     }
   | {
       kind: "realtime_event";

@@ -69,6 +69,7 @@ from services.journal.ledger import account_positions
 from services.journal.store import JournalStore
 from services.live_trading.store import LiveOrderStore
 from services.market_data.aggregation import AggregationError
+from services.market_data.alpaca_stream import AlpacaRealtimeHub
 from services.market_data.bars_service import MarketBarsService
 from services.market_data.broker_common import BrokerConfigError, instrument_listing
 from services.market_data.calendar import CalendarError, UsEquityCalendar
@@ -416,6 +417,17 @@ class _LazyBoats:
             return self._adapter
 
 
+def _alpaca_stream_keys(credentials: CredentialStore | None) -> tuple[str, str] | None:
+    """Key ID and secret of the first enabled Alpaca key, for the live-bar stream (ADR 0063)."""
+    if credentials is None:
+        return None
+    record = next((item for item in credentials.list("alpaca") if item.enabled), None)
+    if record is None:
+        return None
+    secrets = credentials.secrets(record)
+    return secrets["api_key_id"], secrets["api_secret_key"]
+
+
 def _kiwoom_session(credentials: CredentialStore | None) -> KiwoomAccountSession | None:
     """A read-only account session of the first enabled real-account Kiwoom key."""
     return None if credentials is None else kiwoom_real_account_session(credentials)
@@ -720,6 +732,7 @@ def create_app(
     korean_provider: MarketDataProvider | None = None,
     korean_directory: SymbolDirectory | None = None,
     realtime_connect: Connect | None = None,
+    alpaca_stream_keys: Callable[[], tuple[str, str] | None] | None = None,
     backtest_runner: BacktestRunner | None = None,
     agent_store: AgentStore | None = None,
     review_store: ReviewStore | None = None,
@@ -884,6 +897,12 @@ def create_app(
         ticks=ticks,
         instrument_for=instrument_for,
         sync_ledger=sync_recent,
+        connect=realtime_connect or default_connect,
+        now=clock,
+    )
+    alpaca_hub = AlpacaRealtimeHub(
+        alpaca_stream_keys or (lambda: _alpaca_stream_keys(credentials.get())),
+        instrument_for=instrument_for,
         connect=realtime_connect or default_connect,
         now=clock,
     )
@@ -1301,8 +1320,9 @@ def create_app(
     async def realtime(websocket: WebSocket) -> None:
         """Relay of the broker's realtime stream. The client sends {"symbols": [...]}.
 
-        `?source=meritz` relays Meritz US quotes instead of Toss (ADR 0043); the two
-        sources are never mixed in one connection.
+        `?source=meritz` relays Meritz US quotes instead of Toss (ADR 0043), and
+        `?source=alpaca` relays live 1m bars from Alpaca's SIP stream for the charts
+        (ADR 0063); sources are never mixed in one connection.
 
         Browsers do not apply CORS to WebSockets, so the Origin is checked here: another
         site open in the same browser must not read the user's order events.
@@ -1313,8 +1333,9 @@ def create_app(
             await websocket.close(code=1008)
             return
         await websocket.accept()
-        relay: RealtimeHub | MeritzRealtimeHub = (
-            meritz_hub if websocket.query_params.get("source") == "meritz" else hub
+        source = websocket.query_params.get("source")
+        relay: RealtimeHub | MeritzRealtimeHub | AlpacaRealtimeHub = (
+            meritz_hub if source == "meritz" else alpaca_hub if source == "alpaca" else hub
         )
         client = relay.add_client(frozenset())
 

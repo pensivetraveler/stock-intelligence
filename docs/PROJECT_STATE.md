@@ -3760,3 +3760,15 @@
 - **배정 확정 기록(12-03):** Gateway `docs/model-assignments.md`(dbb30a3). 첫 실제 제안 때 Codex 시간·한도 소모를 재서 알린다(대시보드 474).
 - **결과 지표·짝지은 비교(12-03, 사용자 "Yes, add them"):** 시뮬레이터가 첫 대상 분 종가 기준으로 15·30·60분 뒤 수익률, 최대 상승·하락, +20%/−8% 중 먼저 닿은 쪽을 낸다. 판정에는 쓰지 않는다. 제안은 현재·공통·새로 대상·빠짐 네 묶음과 같은 종목 첫 대상 시각 비교를 브리프에 넣는다. 5세션 시험: 현재 규칙의 대상 329건 중 209건이 −8%에 먼저 닿았다. 첫 대상 순간 추격 기준이라 전략 결과가 아니다(ADR 0057). `tests/screening -k flow` 모두 통과.
 - **남은 것:** 2단계 반영, 5단계 가격 규칙으로 진입가를 잡은 결과 지표, 화면.
+
+## Alpaca SIP 스트림으로 차트 마지막 캔들 실시간 갱신 — 2026-12-02 (ADR 0063, 요청 #siw-mgmt-2, mondash stock-intelligence-475)
+
+- **요청:** SIW 총괄 세션. 사용자가 2026-12-03(서울) 세 방식 가운데 Alpaca SIP 스트림을 골랐다. 설계 승인 12-02(뉴욕) "승인, 구현".
+- **권한 확인(12-02 10:15 ET, 사용자 승인 뒤 한 번):** Keys 화면의 Alpaca 키로 `wss://stream.data.alpaca.markets/v2/sip`에 연결해 `connected`·`authenticated`·`subscription`(SPY trades·bars·updatedBars)을 받고 8초에 체결 150건을 받았다. 키는 출력하지 않았다. 분봉 `b`·수정봉 `u` 수신, 계정 연결 한도 값, BOATS 스트림은 미확인.
+- **변경:**
+  - 서버 `services/market_data/alpaca_stream.py`(`AlpacaRealtimeHub`), `services/api/main.py`(`?source=alpaca`, 키는 첫 사용 중 Alpaca 키, 시험용 `alpaca_stream_keys` 주입).
+  - 계약 `RealtimeEvent`에 `live_bar`(스키마·생성 타입).
+  - 앱: `live-bars.ts`(병합·끊김 처리·오버레이), `market-api.ts`(`openLiveBars`), `Workspace.tsx`(별도 소켓, 차트별 구독 의사, 리플레이 때 비움), `ChartPanel.tsx`(그릴 수 있는 차트 판정, 60초·재연결 뒤 REST 다시 조회, 범례), `PriceChart.tsx`(live 캔들·거래량 시리즈), 색·문구(영·한).
+- **데이터 규칙:** 실시간 봉은 저장하지 않고(bar cache·tick store 모두) REST 봉 배열에 넣지 않는다. final REST 봉이 이기고 provisional REST 캔들만 화면에서 대신한다. 토스·메리츠 체결은 차트에 들어가지 않는다. 리플레이·지난 날짜에는 구독하지 않는다.
+- **시험:** `tests/market_data/test_alpaca_stream.py` 6개, `apps/desktop/src/live-bars.test.ts` 8개, `Workspace.test.tsx` 2개 추가. 전체 결과는 PR에 적는다.
+- **확인 못 한 것:** 데스크톱 앱 장중 실제 표시(병합·배포 뒤), `b`·`u` 실수신과 형성 봉 대 공식 분봉 차이, 미니PC `watch-halts`와의 연결 한도 충돌 여부.

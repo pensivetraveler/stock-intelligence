@@ -1337,6 +1337,10 @@ const en = {
   "chart.dayMarketNote":
     "Day market (Blue Ocean via Alpaca BOATS): {n} bars in blue/purple, kept apart from the other bars; indicators do not use them.",
   "chart.dayMarketFailed": "Day market bars could not be loaded: {error}",
+  "chart.live": "Live · alpaca-sip-stream · not final",
+  "chart.liveHint":
+    "Last candles from Alpaca's SIP stream: a see-through body while forming, an outline once closed until the REST bars have it. Not stored; indicators do not use them.",
+  "chart.liveOff": "Live disconnected",
   "chart.premarketHigh": "Pre-market",
   "chart.premarketHint":
     "Show the pre-market (04:00–09:30 ET) as a see-through candle behind each of the newest daily candles",
@@ -3629,6 +3633,10 @@ const ko: Record<MessageKey, string> = {
   "chart.dayMarketNote":
     "데이마켓(Blue Ocean, Alpaca BOATS) {n}봉을 파란·보라색으로 따로 표시합니다. 지표 계산에는 쓰지 않습니다.",
   "chart.dayMarketFailed": "데이마켓 봉을 불러오지 못했습니다: {error}",
+  "chart.live": "실시간 · alpaca-sip-stream · 미확정",
+  "chart.liveHint":
+    "Alpaca SIP 스트림으로 마지막 캔들을 그립니다. 형성 중에는 반투명 몸통, 마감 후 REST 봉이 들어오기 전까지는 테두리만 보입니다. 저장하지 않고 지표 계산에도 쓰지 않습니다.",
+  "chart.liveOff": "실시간 끊김",
   "chart.premarketHigh": "프리마켓",
   "chart.premarketHint":
     "최근 일봉마다 프리마켓(동부 04:00–09:30)을 일봉 뒤에 반투명 캔들로 표시합니다",

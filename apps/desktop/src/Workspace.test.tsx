@@ -2003,6 +2003,80 @@ describe("chart workspace", () => {
     expect(storage.getItem("siw.liveSource")).toBe("meritz");
   });
 
+  function liveBarsApi() {
+    const base = fakeApi();
+    const liveBars = {
+      symbols: [] as string[][],
+      push: (() => {}) as (event: RealtimeEvent) => void,
+    };
+    const api: MarketApi = {
+      ...base,
+      // Today's chart served by Alpaca SIP is the only kind that draws live bars.
+      bars: (request) =>
+        base.bars(request).then((response) => ({
+          ...response,
+          coverage: { ...response.coverage, source_id: "alpaca-sip" },
+        })),
+      openLiveBars: (onEvent) => {
+        liveBars.push = (event) => act(() => onEvent(event));
+        return {
+          setSymbols: (symbols) => liveBars.symbols.push(symbols),
+          close: () => {},
+        };
+      },
+    };
+    return { api, liveBars };
+  }
+
+  it("subscribes live bars only for today's Alpaca chart, apart from the broker relay", async () => {
+    const { api, liveBars } = liveBarsApi();
+    const storage = memoryStorage();
+    storage.setItem(
+      WORKSPACE_STORAGE_KEY,
+      JSON.stringify({
+        ...DEFAULT_WORKSPACE,
+        charts: [
+          { ...DEFAULT_WORKSPACE.charts[0], sessionDate: todayIn(US_ZONE) },
+          DEFAULT_WORKSPACE.charts[1],
+        ],
+      }),
+    );
+    render(<Workspace api={api} storage={storage} />);
+    await screen.findByTestId("chart-chart-1");
+    await waitFor(() => expect(liveBars.symbols.at(-1)).toEqual(["SYNTH"]));
+    liveBars.push({
+      kind: "realtime_event",
+      schema_version: "0.1",
+      event: "status",
+      connected: true,
+      detail: null,
+      subscribed: ["SYNTH"],
+      rejected: [],
+    });
+    expect(
+      await screen.findByText("Live · alpaca-sip-stream · not final"),
+    ).toBeVisible();
+    liveBars.push({
+      kind: "realtime_event",
+      schema_version: "0.1",
+      event: "status",
+      connected: false,
+      detail: "ConnectionError: dropped",
+      subscribed: [],
+      rejected: [],
+    });
+    expect(await screen.findByText("Live disconnected")).toBeVisible();
+  });
+
+  it("asks for no live bars for a past day", async () => {
+    const { api, liveBars } = liveBarsApi();
+    render(<Workspace api={api} storage={memoryStorage()} />);
+    await screen.findByTestId("chart-chart-1");
+    await screen.findAllByText(/alpaca-sip/);
+    expect(liveBars.symbols.flat()).toEqual([]);
+    expect(screen.queryByText(/alpaca-sip-stream/)).toBeNull();
+  });
+
   it("shows pushed trades live and announces order updates", async () => {
     const api = fakeApi();
     render(<Workspace api={api} storage={memoryStorage()} />);
