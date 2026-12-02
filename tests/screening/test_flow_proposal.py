@@ -12,6 +12,8 @@ from services.screening.flow_proposal import (
     brief_markdown,
     changed_fields,
     compare,
+    gate,
+    neighbors,
     parse_rules,
 )
 from services.screening.flow_simulator import Candidate, Rules, summarize
@@ -82,3 +84,54 @@ def test_brief_marks_the_changed_rule_and_flags_a_small_sample() -> None:
     assert f"기준 {MIN_SESSIONS}개 이상: 미달" in text
     assert "변동성 3/20은 너무 빡빡하다" in text
     assert '"verdict": "support|oppose|insufficient_evidence"' in text
+
+
+def test_neighbors_move_each_changed_number_one_step() -> None:
+    proposed = Rules(volatility_required=2, min_dollars=Decimal(10000))
+    found = neighbors(Rules(), proposed)
+    assert Rules(volatility_required=1, min_dollars=Decimal(10000)) in found
+    # volatility_required 3 with $10,000 is a neighbour; the live rules never are.
+    assert Rules(volatility_required=3, min_dollars=Decimal(10000)) in found
+    assert Rules(volatility_required=2, min_dollars=Decimal(9000)) in found
+    assert Rules() not in found
+
+
+def test_the_gate_stops_a_small_sample_without_a_reviewer() -> None:
+    live, proposed = Rules(), Rules(volatility_required=2)
+    day = _document(
+        "2026-12-01", [Candidate("AAA", t(0), tuple(session(TWO_MOVERS)))], [live, proposed]
+    )
+    result = compare([day], live, proposed)
+    assert not result["gate"]["passed"]
+    assert any("세션 1개" in reason for reason in result["gate"]["reasons"])
+    assert not result["checks"]["leave_one_out_stable"]  # one session cannot be left out
+
+
+def test_leave_one_out_and_sensitivity_are_reported() -> None:
+    live, proposed = Rules(), Rules(volatility_required=2)
+    nearby = neighbors(live, proposed)
+    grid = [live, proposed, *nearby]
+    days = [
+        _document(f"2026-12-0{i}", [Candidate("AAA", t(0), tuple(session(TWO_MOVERS)))], grid)
+        for i in range(1, 4)
+    ]
+    checks = compare(days, live, proposed, nearby)["checks"]
+    assert checks["leave_one_out_stable"]
+    assert [item["delta"] > 0 for item in checks["sensitivity"]] == [True]  # 1/20 admits too
+    assert not checks["fragile"]
+    assert checks["lookahead"] == "none_by_construction"
+
+
+def test_gate_lists_every_reason() -> None:
+    checks = {
+        "enough_sessions": False,
+        "sessions": 2,
+        "candidates": 10,
+        "same_direction_every_session": False,
+        "leave_one_out_stable": False,
+        "fragile": True,
+        "concentrated": True,
+        "top3_share_of_change": 0.8,
+        "total_delta": 0,
+    }
+    assert len(gate(checks)) == 7

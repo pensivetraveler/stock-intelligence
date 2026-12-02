@@ -41,6 +41,8 @@ from services.screening.flow_simulator import (
 PROPOSAL_VERSION = "flow-proposal-1"
 #: Fewer sessions than this cannot carry a change on their own (flagged, not refused).
 MIN_SESSIONS = 5
+#: Fewer candidates than this over all sessions cannot carry a change either.
+MIN_CANDIDATES = 200
 #: When the three symbols that moved most hold more than this share of the change.
 CONCENTRATION_SHARE = 0.5
 
@@ -97,11 +99,74 @@ def _row(document: Mapping[str, Any], rules: Rules) -> Mapping[str, Any]:
     raise KeyError("rules not in the simulation")
 
 
-def compare(sessions: Sequence[Mapping[str, Any]], live: Rules, proposed: Rules) -> dict[str, Any]:
+#: One step of each number for the sensitivity check (the proposal moved by one step).
+STEPS: dict[str, Decimal | int] = {
+    "min_dollars": Decimal(1000),
+    "min_shares": Decimal(250),
+    "liquidity_required": 1,
+    "volatility_required": 1,
+    "min_move_ratio": Decimal("0.0025"),
+    "min_move_ticks": 1,
+}
+
+
+def neighbors(live: Rules, proposed: Rules) -> list[Rules]:
+    """The proposal with each changed number moved one step down and up (valid ones only).
+
+    Windows (N of M/N) are moved through their `required` count only.
+    """
+    out: list[Rules] = []
+    for name in changed_fields(live, proposed):
+        step = STEPS.get(name)
+        if step is None:
+            continue
+        for sign in (-1, 1):
+            value = getattr(proposed, name) + sign * step
+            try:
+                rules = Rules(
+                    **{**{f.name: getattr(proposed, f.name) for f in fields(Rules)}, name: value}
+                )
+            except ValueError:
+                continue
+            if rules not in (live, proposed) and rules not in out:
+                out.append(rules)
+    return out
+
+
+def _sign(value: int) -> int:
+    return (value > 0) - (value < 0)
+
+
+def gate(checks: Mapping[str, Any]) -> list[str]:
+    """Why a proposal cannot go to review (empty: it can). Script only, no model."""
+    reasons: list[str] = []
+    if not checks["enough_sessions"]:
+        reasons.append(f"세션 {checks['sessions']}개: {MIN_SESSIONS}개 미만")
+    if checks["candidates"] < MIN_CANDIDATES:
+        reasons.append(f"후보 {checks['candidates']}개: {MIN_CANDIDATES}개 미만")
+    if not checks["same_direction_every_session"]:
+        reasons.append("세션마다 바뀌는 방향이 다름")
+    if not checks["leave_one_out_stable"]:
+        reasons.append("세션 하나를 빼면 방향이 바뀜")
+    if checks["fragile"]:
+        reasons.append("숫자를 한 칸 옮기면 방향이 바뀜")
+    if checks["concentrated"]:
+        reasons.append(f"변화의 {checks['top3_share_of_change']:.0%}가 상위 3종목에 몰림")
+    if checks["total_delta"] == 0:
+        reasons.append("대상 분 수가 바뀌지 않음")
+    return reasons
+
+
+def compare(
+    sessions: Sequence[Mapping[str, Any]],
+    live: Rules,
+    proposed: Rules,
+    nearby: Sequence[Rules] = (),
+) -> dict[str, Any]:
     """Line up live and proposed results per session and run the script checks.
 
-    Each session document must come from `flow_simulator.simulate` with both rule sets and
-    per-symbol rows.
+    Each session document must come from `flow_simulator.simulate` with both rule sets (and
+    `nearby`, the sensitivity neighbours) and per-symbol rows.
     """
     rows: list[dict[str, Any]] = []
     symbol_delta: dict[str, int] = {}
@@ -139,7 +204,19 @@ def compare(sessions: Sequence[Mapping[str, Any]], live: Rules, proposed: Rules)
             }
         )
     deltas = [r["eligible_minutes"][1] - r["eligible_minutes"][0] for r in rows]
-    directions = {(d > 0) - (d < 0) for d in deltas}
+    directions = {_sign(d) for d in deltas}
+    total_delta = sum(deltas)
+    leave_one_out = [
+        {"without": rows[i]["session_date"], "delta": total_delta - deltas[i]}
+        for i in range(len(rows))
+    ]
+    sensitivity = []
+    for rules in nearby:
+        moved = sum(
+            _row(document, rules)["eligible_minutes"] - _row(document, live)["eligible_minutes"]
+            for document in sessions
+        )
+        sensitivity.append({"rules": rules.document(), "delta": moved})
     total = sum(abs(v) for v in symbol_delta.values())
     top = sorted(symbol_delta.items(), key=lambda item: abs(item[1]), reverse=True)[:3]
     top_share = (sum(abs(v) for _, v in top) / total) if total else 0.0
@@ -157,13 +234,23 @@ def compare(sessions: Sequence[Mapping[str, Any]], live: Rules, proposed: Rules)
         "sessions_with_record_gaps": sum(1 for r in rows if r["record_gaps"]),
         "sessions_without_halts": sum(1 for r in rows if not r["halts_in_record"]),
         "unknown_minutes": sum(r["unknown_minutes"][0] for r in rows),
+        "total_delta": total_delta,
+        "leave_one_out": leave_one_out,
+        "leave_one_out_stable": len(rows) > 1
+        and all(_sign(item["delta"]) == _sign(total_delta) for item in leave_one_out),
+        "sensitivity": sensitivity,
+        "fragile": any(_sign(item["delta"]) != _sign(total_delta) for item in sensitivity),
+        # Each minute is judged from itself and earlier minutes only (flow_simulator.states).
+        "lookahead": "none_by_construction",
     }
+    reasons = gate(checks)
     return {
         "live": live.document(),
         "proposed": proposed.document(),
         "changed": changed_fields(live, proposed),
         "sessions": rows,
         "checks": checks,
+        "gate": {"passed": not reasons, "reasons": reasons},
         "admitted": admitted,
         "dropped": dropped,
     }
@@ -178,6 +265,7 @@ def brief_markdown(proposal: Mapping[str, Any]) -> str:
     comparison = proposal["comparison"]
     checks = comparison["checks"]
     live, proposed = comparison["live"], comparison["proposed"]
+    gate_info = comparison["gate"]
     lines = [
         "# 3단계 수급 숫자 변경 제안 — 외부 검토 브리프",
         "",
@@ -242,6 +330,25 @@ def brief_markdown(proposal: Mapping[str, Any]) -> str:
         f"{checks['symbols_dropped']}개.",
         f"- 기록 빈틈이 있는 세션 {checks['sessions_with_record_gaps']}개, halt 기록이 없는 세션 "
         f"{checks['sessions_without_halts']}개, 판정 불가 분 {checks['unknown_minutes']}.",
+        "- 세션 하나씩 빼고 본 대상 분 변화: "
+        + ", ".join(f"{i['without']} 빼면 {i['delta']:+d}" for i in checks["leave_one_out"])
+        + f" — {'방향 유지' if checks['leave_one_out_stable'] else '방향 바뀜'}.",
+        "- 숫자를 한 칸 옮긴 변화(민감도): "
+        + (
+            ", ".join(
+                f"{i['rules']['min_dollar_volume']}$·{i['rules']['min_volume']}주·"
+                f"{i['rules']['liquidity']}·{i['rules']['volatility']}·"
+                f"{i['rules']['min_move_percent']}%·{i['rules']['min_move_ticks']}호가 "
+                f"{i['delta']:+d}"
+                for i in checks["sensitivity"]
+            )
+            or "해당 없음"
+        )
+        + f" — {'방향 바뀜(취약)' if checks['fragile'] else '방향 유지'}.",
+        "- 미래 누출: 시뮬레이터는 분마다 그 분과 앞의 분만 쓴다(구조상 없음).",
+        "- 관문: "
+        + ("통과" if gate_info["passed"] else "미통과 — " + "; ".join(gate_info["reasons"]))
+        + ".",
         "",
         "## 한계",
         "",
@@ -288,8 +395,17 @@ def build_proposal(
     live = Rules()
     if proposed == live:
         raise ValueError("the proposal is the live rules; nothing to compare")
+    nearby = neighbors(live, proposed)
     documents = [
-        simulate(data_dir, day, [live, proposed], fetch_bars, find_instrument, get_halts, now=now)
+        simulate(
+            data_dir,
+            day,
+            [live, proposed, *nearby],
+            fetch_bars,
+            find_instrument,
+            get_halts,
+            now=now,
+        )
         for day in session_dates
     ]
     created = now or datetime.now(timezone.utc)
@@ -301,8 +417,11 @@ def build_proposal(
         .isoformat(timespec="seconds")
         .replace("+00:00", "Z"),
         "rationale": rationale,
-        "comparison": compare(documents, live, proposed),
-        "review": None,
+        "comparison": (comparison := compare(documents, live, proposed, nearby)),
+        # Stopped at the gate: no reviewer is asked (consult #sel-cond-2).
+        "review": None
+        if comparison["gate"]["passed"]
+        else {"verdict": "insufficient_evidence", "by": "script_gate"},
         "decision": "pending_user",
     }
 

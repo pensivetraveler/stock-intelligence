@@ -3750,4 +3750,5 @@
   - `ruff check`·`ruff format --check`·`mypy`: 문제 없음.
   - 12-01 세션(미니PC 사본) 후보 97개를 묶음 12개로 돌렸다(34초). 확정값 결과가 `/v1/screening/flow`와 15종목 모두 같았다. 결과는 ADR 0057 "조건 시뮬레이터 구현".
 - **숫자 변경 제안(같은 날):** 사용자가 외부 검토 대상으로 "숫자 변경 제안"을 골랐다. `services/screening/flow_proposal.py`가 확정값과 제안 숫자를 여러 세션에 돌려 스크립트 점검(표본·방향·쏠림·빈틈)을 하고 제안 파일과 검토 브리프를 쓴다. 시험 실행: 5세션 후보 451개. `tests/screening/test_flow_proposal.py` 7개 통과.
-- **남은 것:** 브리프를 검토자에게 보내는 부분(모델 배정 상담 #sel-cond-2 회신 대기, 사용자 확정 필요), 2단계 반영, 화면.
+- **모델 배정 회신·관문(같은 날):** [회신 #sel-cond-2] 스크립트 관문 → 통과한 제안만 Codex(audit.sh) 검토, 대체 OpenRouter gemini-4-argon, private. 관문(세션·후보 하한, 방향, 하나 빼기, 한 칸 민감도, 쏠림)을 `flow_proposal.gate`로 넣었다. `test_flow_proposal.py` 11개 통과. ADR 0057에 적음.
+- **남은 것:** 사용자 확정(모델 배정과 관문 숫자), 확정 뒤 audit.sh 보내기와 파일럿(심은 결함 3 + 정상 1), 2단계 반영, 화면.
