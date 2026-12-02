@@ -287,6 +287,9 @@
     },
     {
       "$ref": "#/$defs/ScreeningFlowWatch"
+    },
+    {
+      "$ref": "#/$defs/ScreeningScript"
     }
   ],
   "$defs": {
@@ -14524,6 +14527,895 @@
           "type": "integer",
           "minimum": 1,
           "description": "Set when the runner asked again because the analysis it points at failed (analyzer state `failed`, which always says to ask again)."
+        }
+      }
+    },
+    "ScreeningScript": {
+      "description": "ADR 0057 §6: one candidate's buy/sell script for one session and one revision: the stage 5 price levels fitted into the fixed frames (stage 2 normal/conservative x pullback/breakout x intraday/multi-day). A plan for the stage 7 runner (paper); it places no order. A changed script is a new revision pointing at the previous one.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "schema_version",
+        "label",
+        "version",
+        "rules",
+        "script_id",
+        "revision",
+        "previous_script_id",
+        "revision_reason",
+        "fingerprint",
+        "symbol",
+        "instrument_id",
+        "market",
+        "session_date",
+        "as_of_utc",
+        "created_at_utc",
+        "strategy",
+        "sources",
+        "new_buys",
+        "policy",
+        "entries",
+        "notes"
+      ],
+      "properties": {
+        "kind": {
+          "const": "screening_script"
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "version": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "rules": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "script_id": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}:[A-Z][A-Z0-9.]{0,9}:r[1-9][0-9]*$",
+          "description": "session:symbol:rN, unique per revision."
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "previous_script_id": {
+          "type": ["string", "null"],
+          "maxLength": 40,
+          "description": "The revision this one replaces; earlier revisions are kept, never overwritten."
+        },
+        "revision_reason": {
+          "enum": ["initial", "levels_changed", "user_set"]
+        },
+        "fingerprint": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Hash of what the runner acts on (strategy, new buys, policy, entries without notes). No new revision is made while it is unchanged."
+        },
+        "symbol": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9.]{0,9}$"
+        },
+        "instrument_id": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/Identifier"
+            }
+          ]
+        },
+        "market": {
+          "const": "us"
+        },
+        "session_date": {
+          "type": "string",
+          "format": "date",
+          "description": "New York session date."
+        },
+        "as_of_utc": {
+          "$ref": "#/$defs/UtcTimestamp"
+        },
+        "created_at_utc": {
+          "$ref": "#/$defs/UtcTimestamp"
+        },
+        "strategy": {
+          "enum": ["normal", "conservative"]
+        },
+        "sources": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["stage5", "stage4", "stage3"],
+          "properties": {
+            "stage5": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "version",
+                "rules",
+                "as_of_utc",
+                "price",
+                "price_bar_utc"
+              ],
+              "properties": {
+                "version": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "rules": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "as_of_utc": {
+                  "$ref": "#/$defs/UtcTimestamp"
+                },
+                "price": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/$defs/NonNegativeDecimalString"
+                    }
+                  ]
+                },
+                "price_bar_utc": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/$defs/UtcTimestamp"
+                    }
+                  ]
+                }
+              }
+            },
+            "stage4": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "dilution_check_id",
+                "dilution_state",
+                "off_exchange_check_id",
+                "off_exchange_state"
+              ],
+              "properties": {
+                "dilution_check_id": {
+                  "type": ["integer", "null"],
+                  "minimum": 1
+                },
+                "dilution_state": {
+                  "type": ["string", "null"],
+                  "maxLength": 40
+                },
+                "off_exchange_check_id": {
+                  "type": ["integer", "null"],
+                  "minimum": 1
+                },
+                "off_exchange_state": {
+                  "type": ["string", "null"],
+                  "maxLength": 40
+                }
+              }
+            },
+            "stage3": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["state", "as_of_utc", "rules", "used"],
+              "properties": {
+                "state": {
+                  "enum": [
+                    "eligible",
+                    "excluded",
+                    "warming_up",
+                    "unknown",
+                    "halted",
+                    null
+                  ]
+                },
+                "as_of_utc": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/$defs/UtcTimestamp"
+                    }
+                  ]
+                },
+                "rules": {
+                  "type": ["string", "null"],
+                  "maxLength": 120
+                },
+                "used": {
+                  "type": "boolean",
+                  "description": "False when missing, not judged yet, or judged after as_of (future data)."
+                }
+              }
+            }
+          }
+        },
+        "new_buys": {
+          "description": "Whether the runner may place new buys from this script now (stage 3 eligible). False keeps resting buys and positions.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["allowed", "reason"],
+          "properties": {
+            "allowed": {
+              "type": "boolean"
+            },
+            "reason": {
+              "type": ["string", "null"],
+              "maxLength": 400
+            }
+          }
+        },
+        "policy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "on_stage3_exclusion",
+            "entries_cancel_each_other",
+            "entry_expiry",
+            "stop_execution",
+            "trailing",
+            "holding"
+          ],
+          "properties": {
+            "on_stage3_exclusion": {
+              "const": "keep_resting_no_new_buys"
+            },
+            "entries_cancel_each_other": {
+              "const": false
+            },
+            "entry_expiry": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "minutes_after_placed",
+                "regular_close_et",
+                "rule",
+                "clock_from"
+              ],
+              "properties": {
+                "minutes_after_placed": {
+                  "const": 60
+                },
+                "regular_close_et": {
+                  "const": "16:00"
+                },
+                "rule": {
+                  "const": "earlier_of"
+                },
+                "clock_from": {
+                  "const": "first_placed",
+                  "description": "A correction (new revision) does not restart the clock (ADR 0057 -320)."
+                }
+              }
+            },
+            "stop_execution": {
+              "const": "watched_limit",
+              "description": "The runner watches the stop and sends a limit sell (no STOP orders on the paper server)."
+            },
+            "trailing": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "from_high_pct",
+                "starts",
+                "replaces_stop",
+                "high_source"
+              ],
+              "properties": {
+                "from_high_pct": {
+                  "const": "8"
+                },
+                "starts": {
+                  "const": "after_first_target"
+                },
+                "replaces_stop": {
+                  "const": true
+                },
+                "high_source": {
+                  "const": "regular_final_1m_high",
+                  "description": "The trailing high moves on regular-session final 1m bar highs only (ADR 0044 decision 3, same as the backtest)."
+                }
+              }
+            },
+            "holding": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "choice",
+                "multi_day_max_trading_days",
+                "exit_time_from",
+                "adr_default_exit_time_et",
+                "exit_time_verified_in_paper",
+                "verification_ref"
+              ],
+              "properties": {
+                "choice": {
+                  "const": "by_first_target_at_exit_time",
+                  "description": "At the intraday exit time a position that took its first profit carries over as multi-day; one that did not is sold in full."
+                },
+                "multi_day_max_trading_days": {
+                  "const": 5
+                },
+                "exit_time_from": {
+                  "const": "runner_setting",
+                  "description": "The intraday exit time (also the 5th day's) is the runner's setting, a broker fact; changing it makes no new revision."
+                },
+                "adr_default_exit_time_et": {
+                  "type": "string",
+                  "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                },
+                "exit_time_verified_in_paper": {
+                  "type": "boolean",
+                  "description": "False until dashboard 316 confirms the paper server takes orders at that time."
+                },
+                "verification_ref": {
+                  "type": "string",
+                  "maxLength": 80
+                }
+              }
+            }
+          }
+        },
+        "entries": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["pullback", "breakout"],
+          "properties": {
+            "pullback": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "entry_id",
+                "state",
+                "reason_code",
+                "reason",
+                "placement",
+                "order_type",
+                "limit_price",
+                "trigger",
+                "quantity",
+                "basis",
+                "stop",
+                "first_target",
+                "frame_ids",
+                "notes"
+              ],
+              "properties": {
+                "entry_id": {
+                  "type": "string",
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}:[A-Z][A-Z0-9.]{0,9}:(pullback|breakout)$",
+                  "description": "session:symbol:entry, the same across revisions: the runner derives its order intent id from it so a correction continues the same order."
+                },
+                "state": {
+                  "enum": ["ready", "none"],
+                  "description": "ready: the runner may place it (when new_buys.allowed). none: no price or zero shares; reason_code says which."
+                },
+                "reason_code": {
+                  "enum": ["no_price", "zero_shares", null]
+                },
+                "reason": {
+                  "type": ["string", "null"],
+                  "maxLength": 400
+                },
+                "placement": {
+                  "enum": ["rest_now", "on_trigger"],
+                  "description": "rest_now: a limit buy placed now (pullback). on_trigger: the runner watches trigger.price and then sends the limit (breakout; not a STOP order, the Kiwoom paper server refuses STOP with RC4065)."
+                },
+                "order_type": {
+                  "const": "limit"
+                },
+                "limit_price": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/$defs/NonNegativeDecimalString"
+                    }
+                  ]
+                },
+                "trigger": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["price", "condition", "watch_source"],
+                      "properties": {
+                        "price": {
+                          "$ref": "#/$defs/NonNegativeDecimalString"
+                        },
+                        "condition": {
+                          "const": "price_at_or_above"
+                        },
+                        "watch_source": {
+                          "const": "final_1m_bar_high",
+                          "description": "The runner watches final 1m bars (it has no trade feed): when a bar's high reaches the trigger it sends the limit on its next loop."
+                        }
+                      }
+                    }
+                  ]
+                },
+                "quantity": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "description": "A request: the runner may reduce or refuse it under its limits and records the result in its ledger.",
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["shares", "budget_usd", "cost_usd"],
+                      "properties": {
+                        "shares": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "budget_usd": {
+                          "$ref": "#/$defs/NonNegativeDecimalString"
+                        },
+                        "cost_usd": {
+                          "$ref": "#/$defs/NonNegativeDecimalString"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "basis": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "object",
+                      "description": "The stage 5 buy basis: the rule plus the level it came from (off_exchange peak, dilution price, day_high or user). Extra keys are the level's details.",
+                      "required": ["rule", "price", "source"],
+                      "properties": {
+                        "rule": {
+                          "enum": [
+                            "nearest_peak_below_plus_2_ticks",
+                            "nearest_pressure_above_plus_2_ticks",
+                            "day_high_plus_2_ticks",
+                            "user_set"
+                          ]
+                        },
+                        "price": {
+                          "oneOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "$ref": "#/$defs/NonNegativeDecimalString"
+                            }
+                          ]
+                        },
+                        "source": {
+                          "enum": [
+                            "off_exchange",
+                            "dilution",
+                            "day_high",
+                            "user"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                },
+                "stop": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["price", "rule", "basis_price", "active"],
+                      "properties": {
+                        "price": {
+                          "$ref": "#/$defs/NonNegativeDecimalString"
+                        },
+                        "rule": {
+                          "enum": ["basis_x_0.92", "buy_minus_7pct"]
+                        },
+                        "basis_price": {
+                          "oneOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "$ref": "#/$defs/NonNegativeDecimalString"
+                            }
+                          ]
+                        },
+                        "active": {
+                          "const": "until_first_target",
+                          "description": "After the first take-profit the trailing replaces this stop."
+                        }
+                      }
+                    }
+                  ]
+                },
+                "first_target": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "price",
+                        "gain_pct",
+                        "sell_pct",
+                        "rule",
+                        "rounding",
+                        "planned_sell_shares",
+                        "planned_trailing_shares",
+                        "price_from",
+                        "recompute_from"
+                      ],
+                      "properties": {
+                        "price": {
+                          "$ref": "#/$defs/NonNegativeDecimalString"
+                        },
+                        "gain_pct": {
+                          "$ref": "#/$defs/NonNegativeDecimalString"
+                        },
+                        "sell_pct": {
+                          "$ref": "#/$defs/NonNegativeDecimalString"
+                        },
+                        "rule": {
+                          "type": "string",
+                          "maxLength": 40
+                        },
+                        "rounding": {
+                          "const": "floor_min_1",
+                          "description": "Shares sold at the first target: filled shares x sell_pct, rounded down, at least 1."
+                        },
+                        "planned_sell_shares": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "planned_trailing_shares": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "price_from": {
+                          "const": "planned_limit",
+                          "description": "price is a reference from the planned limit."
+                        },
+                        "recompute_from": {
+                          "const": "average_fill_price",
+                          "description": "The runner sets the first target at the average fill price x (1 + gain_pct/100)."
+                        }
+                      }
+                    }
+                  ]
+                },
+                "frame_ids": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "description": "The two of the eight frames (stage 2 x entry x holding) this entry belongs to; which one applies is known only at the intraday exit time.",
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["intraday", "multi_day"],
+                      "properties": {
+                        "intraday": {
+                          "type": "string",
+                          "pattern": "^(normal|conservative)\\.(pullback|breakout)\\.intraday$"
+                        },
+                        "multi_day": {
+                          "type": "string",
+                          "pattern": "^(normal|conservative)\\.(pullback|breakout)\\.multi_day$"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "notes": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 400
+                  }
+                }
+              }
+            },
+            "breakout": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "entry_id",
+                "state",
+                "reason_code",
+                "reason",
+                "placement",
+                "order_type",
+                "limit_price",
+                "trigger",
+                "quantity",
+                "basis",
+                "stop",
+                "first_target",
+                "frame_ids",
+                "notes"
+              ],
+              "properties": {
+                "entry_id": {
+                  "type": "string",
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}:[A-Z][A-Z0-9.]{0,9}:(pullback|breakout)$",
+                  "description": "session:symbol:entry, the same across revisions: the runner derives its order intent id from it so a correction continues the same order."
+                },
+                "state": {
+                  "enum": ["ready", "none"],
+                  "description": "ready: the runner may place it (when new_buys.allowed). none: no price or zero shares; reason_code says which."
+                },
+                "reason_code": {
+                  "enum": ["no_price", "zero_shares", null]
+                },
+                "reason": {
+                  "type": ["string", "null"],
+                  "maxLength": 400
+                },
+                "placement": {
+                  "enum": ["rest_now", "on_trigger"],
+                  "description": "rest_now: a limit buy placed now (pullback). on_trigger: the runner watches trigger.price and then sends the limit (breakout; not a STOP order, the Kiwoom paper server refuses STOP with RC4065)."
+                },
+                "order_type": {
+                  "const": "limit"
+                },
+                "limit_price": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/$defs/NonNegativeDecimalString"
+                    }
+                  ]
+                },
+                "trigger": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["price", "condition", "watch_source"],
+                      "properties": {
+                        "price": {
+                          "$ref": "#/$defs/NonNegativeDecimalString"
+                        },
+                        "condition": {
+                          "const": "price_at_or_above"
+                        },
+                        "watch_source": {
+                          "const": "final_1m_bar_high",
+                          "description": "The runner watches final 1m bars (it has no trade feed): when a bar's high reaches the trigger it sends the limit on its next loop."
+                        }
+                      }
+                    }
+                  ]
+                },
+                "quantity": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "description": "A request: the runner may reduce or refuse it under its limits and records the result in its ledger.",
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["shares", "budget_usd", "cost_usd"],
+                      "properties": {
+                        "shares": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "budget_usd": {
+                          "$ref": "#/$defs/NonNegativeDecimalString"
+                        },
+                        "cost_usd": {
+                          "$ref": "#/$defs/NonNegativeDecimalString"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "basis": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "object",
+                      "description": "The stage 5 buy basis: the rule plus the level it came from (off_exchange peak, dilution price, day_high or user). Extra keys are the level's details.",
+                      "required": ["rule", "price", "source"],
+                      "properties": {
+                        "rule": {
+                          "enum": [
+                            "nearest_peak_below_plus_2_ticks",
+                            "nearest_pressure_above_plus_2_ticks",
+                            "day_high_plus_2_ticks",
+                            "user_set"
+                          ]
+                        },
+                        "price": {
+                          "oneOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "$ref": "#/$defs/NonNegativeDecimalString"
+                            }
+                          ]
+                        },
+                        "source": {
+                          "enum": [
+                            "off_exchange",
+                            "dilution",
+                            "day_high",
+                            "user"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                },
+                "stop": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["price", "rule", "basis_price", "active"],
+                      "properties": {
+                        "price": {
+                          "$ref": "#/$defs/NonNegativeDecimalString"
+                        },
+                        "rule": {
+                          "enum": ["basis_x_0.92", "buy_minus_7pct"]
+                        },
+                        "basis_price": {
+                          "oneOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "$ref": "#/$defs/NonNegativeDecimalString"
+                            }
+                          ]
+                        },
+                        "active": {
+                          "const": "until_first_target",
+                          "description": "After the first take-profit the trailing replaces this stop."
+                        }
+                      }
+                    }
+                  ]
+                },
+                "first_target": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "price",
+                        "gain_pct",
+                        "sell_pct",
+                        "rule",
+                        "rounding",
+                        "planned_sell_shares",
+                        "planned_trailing_shares",
+                        "price_from",
+                        "recompute_from"
+                      ],
+                      "properties": {
+                        "price": {
+                          "$ref": "#/$defs/NonNegativeDecimalString"
+                        },
+                        "gain_pct": {
+                          "$ref": "#/$defs/NonNegativeDecimalString"
+                        },
+                        "sell_pct": {
+                          "$ref": "#/$defs/NonNegativeDecimalString"
+                        },
+                        "rule": {
+                          "type": "string",
+                          "maxLength": 40
+                        },
+                        "rounding": {
+                          "const": "floor_min_1",
+                          "description": "Shares sold at the first target: filled shares x sell_pct, rounded down, at least 1."
+                        },
+                        "planned_sell_shares": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "planned_trailing_shares": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "price_from": {
+                          "const": "planned_limit",
+                          "description": "price is a reference from the planned limit."
+                        },
+                        "recompute_from": {
+                          "const": "average_fill_price",
+                          "description": "The runner sets the first target at the average fill price x (1 + gain_pct/100)."
+                        }
+                      }
+                    }
+                  ]
+                },
+                "frame_ids": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "description": "The two of the eight frames (stage 2 x entry x holding) this entry belongs to; which one applies is known only at the intraday exit time.",
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["intraday", "multi_day"],
+                      "properties": {
+                        "intraday": {
+                          "type": "string",
+                          "pattern": "^(normal|conservative)\\.(pullback|breakout)\\.intraday$"
+                        },
+                        "multi_day": {
+                          "type": "string",
+                          "pattern": "^(normal|conservative)\\.(pullback|breakout)\\.multi_day$"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "notes": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 400
+                  }
+                }
+              }
+            }
+          }
+        },
+        "notes": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "maxLength": 400
+          }
         }
       }
     }
