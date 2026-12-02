@@ -11,7 +11,8 @@ import type {
 } from "@siw/contracts/types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { dayMarketThrough, zoneOf } from "./market-zone";
+import { dayMarketThrough, todayIn, zoneOf } from "./market-zone";
+import { liveOverlay, type LiveBarEvent } from "./live-bars";
 import {
   isUncertain,
   summarize,
@@ -29,6 +30,7 @@ import {
   isDailyTimeframe,
   sessionsForCandles,
   timeframeLabel,
+  timeframeMinutes,
   timeframeSeconds,
 } from "./timeframes";
 import {
@@ -115,6 +117,8 @@ type Load =
   | { status: "error"; error: unknown };
 
 const NOT_OFFERED = Symbol("not offered");
+/** How often a live chart fetches its REST bars again (ADR 0063). */
+const LIVE_REFRESH_MS = 60_000;
 
 /** Earlier sessions searched for indicator warm-up. */
 const WARMUP_SESSIONS = 10;
@@ -195,6 +199,15 @@ interface ChartPanelProps {
   fitRequest?: number;
   /** Told whether this chart has finished loading (ready, closed or failed). */
   onSettledChange?: (settled: boolean) => void;
+  /**
+   * Live 1m bars of this chart's symbol from Alpaca's SIP stream (ADR 0063); undefined
+   * when the app has no live-bar relay. Drawn apart from the REST bars, never stored.
+   */
+  liveBars?: LiveBarEvent[];
+  /** Whether the live-bar relay is connected to Alpaca. */
+  liveConnected?: boolean;
+  /** Told whether this chart can draw live bars now (so its symbol is subscribed). */
+  onLiveWant?: (wanted: boolean) => void;
   /** Replay "now" in epoch seconds; bars ending later are hidden. Null when off. */
   replayTime?: number | null;
   /** When true, a candle click picks the replay start instead of opening trade entry. */
@@ -287,6 +300,9 @@ export function ChartPanel({
   logScale = false,
   fitRequest = 0,
   onSettledChange,
+  liveBars,
+  liveConnected = false,
+  onLiveWant,
   replayTime = null,
   replayChoosing = false,
   onReplayPick,
@@ -740,7 +756,99 @@ export function ChartPanel({
       : allBars;
     return source ? barsAsOf(source, replayTime) : null;
   }, [allBars, olderBars, historyBars, replayTime, asOf, priceAdjustment]);
-  const series = useMemo(() => (bars ? toSeries(bars) : null), [bars]);
+  // Live last candle (ADR 0063): only today's intraday chart of a US listing served by
+  // Alpaca SIP, and never during replay (the replay's "now" is in the past).
+  const liveMinutes = timeframeMinutes(timeframe);
+  const liveEligible =
+    liveBars !== undefined &&
+    replayTime === null &&
+    load.status === "ready" &&
+    !isDailyTimeframe(timeframe) &&
+    liveMinutes !== null &&
+    instrumentId.startsWith("us:") &&
+    load.response.coverage.source_id === "alpaca-sip" &&
+    sessionDate === todayIn(zoneOf(instrumentId));
+  useEffect(() => {
+    onLiveWant?.(liveEligible);
+  }, [onLiveWant, liveEligible]);
+  useEffect(() => () => onLiveWant?.(false), [onLiveWant]);
+  // While live, the REST bars are fetched again every minute (and after the relay
+  // reconnects), so closed live candles give way to REST bars and gaps are filled.
+  const [refreshTick, setRefreshTick] = useState(0);
+  useEffect(() => {
+    if (!liveEligible) return;
+    const timer = window.setInterval(
+      () => setRefreshTick((tick) => tick + 1),
+      LIVE_REFRESH_MS,
+    );
+    return () => window.clearInterval(timer);
+  }, [liveEligible]);
+  const wasConnected = useRef(liveConnected);
+  useEffect(() => {
+    if (liveConnected && !wasConnected.current && liveEligible) {
+      setRefreshTick((tick) => tick + 1);
+    }
+    wasConnected.current = liveConnected;
+  }, [liveConnected, liveEligible]);
+  const refreshSession = load.status === "ready" ? load.session : null;
+  useEffect(() => {
+    if (refreshTick === 0 || refreshSession === null) return;
+    const range = sessionRange(refreshSession, sessionScope);
+    if (range === null) return;
+    let current = true;
+    void (async () => {
+      try {
+        const response = await chartPriceBars(api, {
+          instrumentId,
+          timeframe,
+          ...range,
+        });
+        if (!current) return;
+        setLoad((previous) =>
+          previous.status === "ready" && previous.session === refreshSession
+            ? { ...previous, response }
+            : previous,
+        );
+      } catch {
+        // Keep the bars already shown; the next minute tries again.
+      }
+    })();
+    return () => {
+      current = false;
+    };
+    // Only a new tick refetches; a changed chart reloads through the main effect.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshTick]);
+  const [liveNow, setLiveNow] = useState(() => Date.now());
+  useEffect(() => setLiveNow(Date.now()), [liveBars]);
+  const live = useMemo(
+    () =>
+      liveEligible && bars && load.status === "ready"
+        ? liveOverlay(
+            bars,
+            liveBars,
+            liveMinutes,
+            load.session,
+            sessionScope,
+            liveNow,
+          )
+        : null,
+    [liveEligible, bars, liveBars, liveMinutes, load, sessionScope, liveNow],
+  );
+  // Keyed by the replaced times, so a live update redraws the REST bars only when the
+  // set of candles it replaces changes (once a minute, not on every trade).
+  const replacedKey = live ? [...live.replaced].sort().join(",") : "";
+  const series = useMemo(() => {
+    if (!bars) return null;
+    const all = toSeries(bars);
+    if (replacedKey === "") return all;
+    // A provisional REST candle that a newer live candle replaces is not drawn twice.
+    const replaced = new Set(replacedKey.split(",").map(Number));
+    return {
+      candles: all.candles.filter((point) => !replaced.has(point.time)),
+      volume: all.volume.filter((point) => !replaced.has(point.time)),
+    };
+  }, [bars, replacedKey]);
 
   // The US day market (ADR 0030): its own request and series, never mixed into `bars`,
   // so indicators, markers and candle clicks keep using the main bars only.
@@ -1559,6 +1667,8 @@ export function ChartPanel({
               candles={series.candles}
               volume={series.volume}
               dayMarket={dayMarketCandles}
+              live={live?.candles}
+              liveVolume={live?.volume}
               premarketBars={premarketShown}
               premarketLabel={t("chart.premarketLine")}
               priceLevels={shownLevels}
@@ -1627,6 +1737,14 @@ export function ChartPanel({
                   {symbol} · {timeframeLabel(timeframe)} ·{" "}
                   {load.response.coverage.source_id}
                 </span>
+                {liveEligible ? (
+                  <span
+                    className="legend-provisional"
+                    title={t("chart.liveHint")}
+                  >
+                    {liveConnected ? t("chart.live") : t("chart.liveOff")}
+                  </span>
+                ) : null}
                 <span>
                   {t("legend.open")} <b>{legendBar.open}</b>
                 </span>

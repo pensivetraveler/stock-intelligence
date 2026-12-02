@@ -4451,7 +4451,7 @@
       }
     },
     "RealtimeEvent": {
-      "description": "One event relayed from the broker's realtime stream to the app. Trade and order book frames can be dropped by the broker (no sequence numbers); order events are lossless only within one connection.",
+      "description": "One event relayed from a realtime stream to the app (a broker's, or Alpaca's for live chart bars). Trade and order book frames can be dropped by the broker (no sequence numbers); order events are lossless only within one connection.",
       "type": "object",
       "required": ["kind"],
       "properties": {
@@ -4702,6 +4702,106 @@
             "conflicts": {
               "type": "integer",
               "minimum": 0
+            }
+          }
+        },
+        {
+          "description": "A live 1m bar from Alpaca's SIP stream for the last candle of a chart (ADR 0063). Display only, never stored: forming is built from the stream's trades (approximate, only for minutes the subscription saw from their start); closed is Alpaca's own minute bar or its update, still provisional against the REST bars.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "schema_version",
+            "event",
+            "source_id",
+            "feed",
+            "symbol",
+            "instrument_id",
+            "timeframe",
+            "interval_start_utc",
+            "interval_end_utc",
+            "open",
+            "high",
+            "low",
+            "close",
+            "volume",
+            "trade_count",
+            "state",
+            "origin",
+            "stream_since_utc",
+            "received_at_utc"
+          ],
+          "properties": {
+            "kind": {
+              "const": "realtime_event"
+            },
+            "schema_version": {
+              "$ref": "#/$defs/SchemaVersion"
+            },
+            "event": {
+              "const": "live_bar"
+            },
+            "source_id": {
+              "const": "alpaca-sip-stream"
+            },
+            "feed": {
+              "const": "sip"
+            },
+            "symbol": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32
+            },
+            "instrument_id": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/Identifier"
+                }
+              ]
+            },
+            "timeframe": {
+              "const": "1m"
+            },
+            "interval_start_utc": {
+              "$ref": "#/$defs/UtcTimestamp"
+            },
+            "interval_end_utc": {
+              "$ref": "#/$defs/UtcTimestamp"
+            },
+            "open": {
+              "$ref": "#/$defs/NonNegativeDecimalString"
+            },
+            "high": {
+              "$ref": "#/$defs/NonNegativeDecimalString"
+            },
+            "low": {
+              "$ref": "#/$defs/NonNegativeDecimalString"
+            },
+            "close": {
+              "$ref": "#/$defs/NonNegativeDecimalString"
+            },
+            "volume": {
+              "$ref": "#/$defs/NonNegativeDecimalString"
+            },
+            "trade_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "state": {
+              "enum": ["forming", "closed"]
+            },
+            "origin": {
+              "enum": ["trades", "bar", "updated_bar"]
+            },
+            "stream_since_utc": {
+              "description": "When this connection's subscription to the symbol was confirmed. Minutes before it are not built from trades.",
+              "$ref": "#/$defs/UtcTimestamp"
+            },
+            "received_at_utc": {
+              "$ref": "#/$defs/UtcTimestamp"
             }
           }
         },

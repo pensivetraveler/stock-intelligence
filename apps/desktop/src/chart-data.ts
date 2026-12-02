@@ -39,6 +39,11 @@ export const COLORS = {
   preWick: "rgba(240, 180, 41, 0.8)",
   preUncertain: "rgba(138, 148, 166, 0.45)",
   preLine: "#f0b429",
+  // Live bars from Alpaca's SIP stream (ADR 0063): never mistaken for REST bars.
+  liveUp: DECK.up,
+  liveDown: DECK.down,
+  liveUpFill: "rgba(63, 182, 139, 0.35)",
+  liveDownFill: "rgba(229, 86, 107, 0.35)",
 };
 
 /** How opaque daily candle bodies are while the pre-market is shown behind them. */

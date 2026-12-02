@@ -101,6 +101,7 @@ import {
 } from "./market-zone";
 import { QuotePanel } from "./QuotePanel";
 import { applyLive, type LiveSymbol, type RealtimeSocket } from "./realtime";
+import { applyLiveBar, dropForming, type LiveBarEvent } from "./live-bars";
 import { AccountPanel } from "./AccountPanel";
 import { RankingsPanel } from "./RankingsPanel";
 import { ResearchPanel } from "./ResearchPanel";
@@ -209,6 +210,8 @@ interface ChartTools {
   fitRequest: number;
 }
 
+/** A chart that can draw live bars but has none yet (one array, so memos hold). */
+const NO_LIVE_BARS: LiveBarEvent[] = [];
 const SPLIT_STORAGE_KEY = "siw.chartSplit";
 /** Which broker serves the live quote and the realtime relay (ADR 0043). */
 const LIVE_SOURCE_KEY = "siw.liveSource";
@@ -593,6 +596,21 @@ export function Workspace({
           if (previous[index] === settled) return previous;
           const next = [...previous];
           next[index] = settled;
+          return next;
+        }),
+    ),
+  );
+  // Which charts want live bars (ADR 0063): only a chart that can draw them says so.
+  const [chartLive, setChartLive] = useState<boolean[]>(() =>
+    Array.from({ length: CHART_SLOTS }, () => false),
+  );
+  const [onChartLive] = useState(() =>
+    Array.from({ length: CHART_SLOTS }, (_, index) => index).map(
+      (index) => (wanted: boolean) =>
+        setChartLive((previous) => {
+          if (previous[index] === wanted) return previous;
+          const next = [...previous];
+          next[index] = wanted;
           return next;
         }),
     ),
@@ -1263,6 +1281,52 @@ export function Workspace({
     realtimeRef.current?.setSymbols(liveKey ? liveKey.split(",") : []);
     // A new source opens a new socket, which needs the symbols again.
   }, [liveKey, liveSource]);
+  // Live 1m bars from Alpaca's SIP stream for the charts' last candle (ADR 0063): their
+  // own socket, never mixed with the broker relay above.
+  const [liveBars, setLiveBars] = useState<Record<string, LiveBarEvent[]>>({});
+  const [liveBarsConnected, setLiveBarsConnected] = useState(false);
+  const liveBarsRef = useRef<RealtimeSocket | null>(null);
+  useEffect(() => {
+    setLiveBars({});
+    setLiveBarsConnected(false);
+    if (!api.openLiveBars) return;
+    const socket = api.openLiveBars((event) => {
+      if (event.event === "live_bar") {
+        setLiveBars((previous) => applyLiveBar(previous, event));
+      } else if (event.event === "status") {
+        setLiveBarsConnected(event.connected);
+        if (!event.connected) setLiveBars(dropForming);
+      }
+    });
+    liveBarsRef.current = socket;
+    return () => {
+      socket.close();
+      liveBarsRef.current = null;
+    };
+  }, [api]);
+  const liveBarSymbols = replayOn
+    ? []
+    : [
+        ...new Set(
+          visibleCharts
+            .filter((index) => chartLive[index])
+            .map((index) => symbolOf(layout.charts[index].instrumentId)),
+        ),
+      ].sort();
+  const liveBarKey = liveBarSymbols.join(",");
+  useEffect(() => {
+    const symbols = liveBarKey ? liveBarKey.split(",") : [];
+    liveBarsRef.current?.setSymbols(symbols);
+    // A symbol no chart shows any more starts afresh when it comes back.
+    setLiveBars((previous) => {
+      const kept = Object.fromEntries(
+        Object.entries(previous).filter(([symbol]) => symbols.includes(symbol)),
+      );
+      return Object.keys(kept).length === Object.keys(previous).length
+        ? previous
+        : kept;
+    });
+  }, [liveBarKey]);
   useEffect(() => {
     if (notice === null) return;
     const timer = window.setTimeout(() => setNotice(null), 8_000);
@@ -1755,6 +1819,14 @@ export function Workspace({
               logScale={tools[index].logScale}
               fitRequest={tools[index].fitRequest}
               onSettledChange={onChartSettled[index]}
+              liveBars={
+                api.openLiveBars
+                  ? (liveBars[symbolOf(layout.charts[index].instrumentId)] ??
+                    NO_LIVE_BARS)
+                  : undefined
+              }
+              liveConnected={liveBarsConnected}
+              onLiveWant={onChartLive[index]}
               replayTime={replay.phase === "running" ? replay.time : null}
               replayChoosing={
                 replay.phase === "choosing" && index === activeChart
