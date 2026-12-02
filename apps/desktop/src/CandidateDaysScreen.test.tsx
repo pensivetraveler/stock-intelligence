@@ -121,7 +121,10 @@ describe("CandidateDaysScreen", () => {
       />,
     );
     await screen.findByRole("heading", { name: "Candidates of 2026-11-10" });
-    expect(fake.candidates).toHaveBeenCalledWith("2026-11-10", undefined);
+    // The panel asks for the candidates in an effect after the heading is drawn.
+    await waitFor(() =>
+      expect(fake.candidates).toHaveBeenCalledWith("2026-11-10", undefined),
+    );
     expect(screen.getByRole("button", { name: "Refresh" })).toBeTruthy();
     expect(screen.queryByText("Read only")).toBeNull();
     expect(
@@ -150,7 +153,9 @@ describe("CandidateDaysScreen", () => {
     fireEvent.click(screen.getByRole("button", { name: /^2026-11-09/ }));
     await screen.findByRole("heading", { name: "Candidates of 2026-11-09" });
     // No as_of: the API cuts a past session at its post-close itself.
-    expect(fake.candidates).toHaveBeenLastCalledWith("2026-11-09", undefined);
+    await waitFor(() =>
+      expect(fake.candidates).toHaveBeenLastCalledWith("2026-11-09", undefined),
+    );
     await waitFor(() =>
       expect(fake.flow).toHaveBeenLastCalledWith("2026-11-09"),
     );

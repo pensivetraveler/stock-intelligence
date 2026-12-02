@@ -49,6 +49,7 @@ from services.api.screening_off_exchange_routes import (
 from services.api.screening_prefetch import CandidatePrefetch, prefetch_enabled
 from services.api.screening_routes import CONDITION_NAME as SCREENING_CONDITION_NAME
 from services.api.screening_routes import DilutionChecks, register_screening_routes
+from services.api.screening_script_routes import register_screening_script_routes
 from services.api.screening_stage4 import DILUTION_WAIT_SECONDS as STAGE4_DILUTION_WAIT
 from services.api.screening_stage4 import Stage4Runner, stage4_enabled
 from services.api.screening_structure_routes import (
@@ -1948,6 +1949,16 @@ def create_app(
     )
     # Stage 3 realtime flow (ADR 0057 §3): every candidate's state at the newest closed minute.
     register_screening_flow_routes(
+        application,
+        store=screening.get,
+        data_dir=screening.data_dir,
+        listing_for=listing_for,
+        get_bars=lambda: MarketBarsService(provider.get()).get_bars,
+        error_response=_error_response,
+        clock=clock,
+    )
+    # Stage 5 price levels and stage 6 scripts (ADR 0057 §5·§6): plans for the stage 7 runner.
+    register_screening_script_routes(
         application,
         store=screening.get,
         data_dir=screening.data_dir,

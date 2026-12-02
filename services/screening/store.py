@@ -1,4 +1,5 @@
-"""`SIW_DATA_DIR/screening.sqlite3` (ADR 0052): manual candidates and check results.
+"""`SIW_DATA_DIR/screening.sqlite3` (ADR 0052): manual candidates, check results and the
+stage 6 scripts (ADR 0057 §6), one row per revision.
 
 Check results are only added: running a check again stores a new row and the card shows
 the latest one, so an earlier result stays readable. Nothing here is an order, a ledger
@@ -36,6 +37,17 @@ CREATE TABLE IF NOT EXISTS checks (
     document TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS checks_by_day ON checks (session_date, symbol, check_kind);
+CREATE TABLE IF NOT EXISTS scripts (
+    row_id INTEGER PRIMARY KEY,
+    session_date TEXT NOT NULL,
+    symbol TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    script_id TEXT NOT NULL UNIQUE,
+    fingerprint TEXT NOT NULL,
+    created_at_utc TEXT NOT NULL,
+    document TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS scripts_by_day ON scripts (session_date, symbol, revision);
 """
 
 
@@ -156,3 +168,42 @@ class ScreeningStore:
                 summary["rules_only_incomplete"] = rules_only_incomplete(row["status"], reasons)
             found.setdefault(str(row["symbol"]), {})[str(row["check_kind"])] = summary
         return found
+
+    def add_script(self, document: dict[str, Any]) -> bool:
+        """Stores one script revision. False when that `script_id` is already stored (another
+        request made the same revision first): revisions are only added, never replaced."""
+        with self._lock:
+            cursor = self._db.execute(
+                "INSERT OR IGNORE INTO scripts (session_date, symbol, revision, script_id, "
+                "fingerprint, created_at_utc, document) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    document["session_date"],
+                    document["symbol"],
+                    int(document["revision"]),
+                    document["script_id"],
+                    document["fingerprint"],
+                    document["created_at_utc"],
+                    json.dumps(document, ensure_ascii=False, sort_keys=True),
+                ),
+            )
+        return cursor.rowcount == 1
+
+    def latest_scripts(self, session_date: date) -> dict[str, dict[str, Any]]:
+        """Each symbol's newest script revision for one session."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT symbol, document FROM scripts WHERE session_date = ? "
+                "ORDER BY symbol, revision",
+                (session_date.isoformat(),),
+            ).fetchall()
+        return {str(row["symbol"]): dict(json.loads(row["document"])) for row in rows}
+
+    def script_revisions(self, session_date: date, symbol: str) -> list[dict[str, Any]]:
+        """Every revision of one symbol's script for a session, oldest first."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT document FROM scripts WHERE session_date = ? AND symbol = ? "
+                "ORDER BY revision",
+                (session_date.isoformat(), symbol),
+            ).fetchall()
+        return [dict(json.loads(row["document"])) for row in rows]
