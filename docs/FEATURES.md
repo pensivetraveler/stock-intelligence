@@ -268,6 +268,7 @@
 - **D 장외 체결(TRF 보고):** Alpaca SIP 체결 중 FINRA ADF(`D`)의 가격대별 거래량·봉우리·장외 비중. 닫힌 20세션은 세션 캐시에서, 오늘만 직접 읽는다. 장 마감 뒤 미리 받기(`SIW_SCREENING_PREFETCH=0`이면 끔). 명령 `python -m services.screening.off_exchange`. [실확인: STAK·AAPL]
 - **장외 체결 가격 구조 모델**(ADR 0053): 세션 가격대 캐시, Decimal 모델, 불변 등록부, 사후 판정·walk-forward·shadow audit. [미확인: 실제 20세션·평가 데이터셋]
 - **3단계 수급:** 분마다 유동성 4/5·변동성 3/20, halt 중 빈 분은 제외. 주문 기능 없음. [실확인: 오늘 후보 12개]
+- **3단계 조건 시뮬레이터:** 지난 세션 후보에 다른 숫자(거래대금·거래량·N봉 중 M봉·움직임 %·호가 수)로 3단계를 다시 돌려 묶음별 대상 수를 비교한다. `python -m services.screening.flow_simulator`, 봉은 상주 API로 받음, 저장 없음. [실확인: 12-01 후보 97개, 확정값이 실시간 판정과 일치]
 - **4단계 자동 실행:** `Stage4Runner`가 30초마다 세션 창 안에서 2단계 통과 후보에 C(규칙만)·D(주기당 2종목)를 돌린다(`SIW_SCREENING_STAGE4=0`이면 끔). [미확인: 장중 실제 실행]
 
 ---
