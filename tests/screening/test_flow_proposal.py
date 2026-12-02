@@ -135,3 +135,26 @@ def test_gate_lists_every_reason() -> None:
         "total_delta": 0,
     }
     assert len(gate(checks)) == 7
+
+
+def test_paired_first_eligible_and_outcome_groups() -> None:
+    live, proposed = Rules(), Rules(volatility_required=2)
+    # Movers at minutes 8, 10 and 25: eligible at 2/20 from minute 19 (end of warm-up),
+    # live (3/20) only from minute 25.
+    early = "".join("m" if i in (8, 10, 25) else "f" for i in range(27))
+    day = _document(
+        "2026-12-01",
+        [
+            Candidate("AAA", t(0), tuple(session(early))),
+            Candidate("NEW", t(0), tuple(session(TWO_MOVERS + "ff"))),
+        ],
+        [live, proposed],
+    )
+    result = compare([day], live, proposed)
+    assert result["paired"]["symbols"] == 1
+    assert result["paired"]["first_eligible_earlier"] == 1
+    assert result["paired"]["median_minutes_earlier"] > 0
+    assert result["outcomes"]["proposed_admitted"]["symbols"] == 1
+    assert result["outcomes"]["live"]["symbols"] == 1
+    text = brief_markdown({"rationale": "", "comparison": result})
+    assert "제안에서 새로 대상" in text and "짝지은 첫 대상 시각" in text

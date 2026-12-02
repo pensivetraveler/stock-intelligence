@@ -126,3 +126,38 @@ def test_rules_reject_required_above_window() -> None:
     with pytest.raises(ValueError):
         Rules(liquidity_required=6)
     assert t(0) + timedelta(minutes=1) == t(1)
+
+
+def test_outcome_uses_only_minutes_after_the_entry_and_takes_stop_on_a_tie() -> None:
+    from services.screening.flow_simulator import outcome
+
+    minutes = [bar(0, "1.00", "1.00"), bar(1, "1.00", "1.10"), bar(2, "1.10", "1.25")]
+    result = outcome(minutes, t(1))
+    assert result is not None
+    assert result["entry_close"] == "1"
+    assert result["return_15m"] == 25.0  # closes at 1.25 two minutes later
+    assert result["max_down_15m"] == 0.0
+    assert result["first_touch"] == "target"  # high 1.25 >= 1.20
+    # A minute that reaches both +20% and -8% counts as the stop.
+    both = [
+        bar(0, "1.00", "1.00"),
+        Minute(
+            t(1),
+            "bar",
+            Decimal("1"),
+            Decimal("1.3"),
+            Decimal("0.9"),
+            Decimal("1"),
+            Decimal("10000"),
+        ),
+    ]
+    assert outcome(both, t(1))["first_touch"] == "stop"  # type: ignore[index]
+    assert outcome(minutes, t(9)) is None  # no minute ended there
+
+
+def test_summary_rows_carry_outcomes_of_first_eligible_minutes() -> None:
+    eligible = Candidate("AAA", t(0), tuple(session(BASE + "mmmm")))
+    rows = summarize([eligible], [Rules()])
+    outcomes = rows[0]["outcomes"]
+    assert outcomes["symbols"] == 1
+    assert rows[0]["symbols"]["AAA"]["outcome"]["entry_close"] == "2"  # minute 19 is flat at 2.00

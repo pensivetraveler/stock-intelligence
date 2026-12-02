@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, fields
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -182,6 +182,74 @@ def rules_grid(values: Mapping[str, Sequence[Any]]) -> list[Rules]:
     return grid
 
 
+#: Horizons (minutes after the first eligible minute) for the outcome measures.
+OUTCOME_HORIZONS = (15, 30, 60)
+#: First touch of these, measured from the entry close: the default target and stop of the
+#: stage 5 price rules (ADR 0057: +20% when no selling pressure is known, stop 8% below).
+TARGET_RATIO = Decimal("0.20")
+STOP_RATIO = Decimal("0.08")
+
+
+def _pct(value: Decimal, base: Decimal) -> float:
+    return float(round((value - base) / base * 100, 2))
+
+
+def outcome(minutes: Sequence[Minute], as_of: datetime) -> dict[str, Any] | None:
+    """What happened after `as_of` (the end of the first eligible minute). For evaluation
+    only: these values use later minutes and never feed a judgment.
+
+    The entry price is the close of the minute that ended at `as_of`. Returns are in
+    percent. `first_touch` is which of +20% (target) or -8% (stop) the later highs and lows
+    reached first, by the end of the session; a minute reaching both counts as `stop`
+    (the order inside a minute is unknown, so the worse case is taken).
+    """
+    entry_minute = next((m for m in minutes if m.end_utc == as_of), None)
+    if entry_minute is None or entry_minute.close is None or entry_minute.close <= 0:
+        return None
+    entry = entry_minute.close
+    later = [m for m in minutes if m.end_utc > as_of and m.kind == "bar"]
+    result: dict[str, Any] = {"entry_close": _text(entry)}
+    for horizon in OUTCOME_HORIZONS:
+        limit = as_of + timedelta(minutes=horizon)
+        window = [m for m in later if m.end_utc <= limit]
+        closes = [m.close for m in window if m.close is not None]
+        highs = [m.high for m in window if m.high is not None]
+        lows = [m.low for m in window if m.low is not None]
+        result[f"return_{horizon}m"] = None if not closes else _pct(closes[-1], entry)
+        result[f"max_up_{horizon}m"] = None if not highs else _pct(max(highs), entry)
+        result[f"max_down_{horizon}m"] = None if not lows else _pct(min(lows), entry)
+    target, stop = entry * (1 + TARGET_RATIO), entry * (1 - STOP_RATIO)
+    touch = "neither"
+    for m in later:
+        hit_stop = m.low is not None and m.low <= stop
+        hit_target = m.high is not None and m.high >= target
+        if hit_stop:
+            touch = "stop"
+            break
+        if hit_target:
+            touch = "target"
+            break
+    result["first_touch"] = touch
+    return result
+
+
+def _median(values: Iterable[float | None]) -> float | None:
+    present = [v for v in values if v is not None]
+    return None if not present else round(statistics.median(present), 2)
+
+
+def outcome_summary(outcomes: Sequence[Mapping[str, Any] | None]) -> dict[str, Any]:
+    """Medians and first-touch counts over the given symbols' outcomes."""
+    present = [o for o in outcomes if o is not None]
+    summary: dict[str, Any] = {"symbols": len(present)}
+    for horizon in OUTCOME_HORIZONS:
+        for key in (f"return_{horizon}m", f"max_up_{horizon}m", f"max_down_{horizon}m"):
+            summary[f"median_{key}"] = _median(o[key] for o in present)
+    for touch in ("target", "stop", "neither"):
+        summary[f"first_touch_{touch}"] = sum(1 for o in present if o["first_touch"] == touch)
+    return summary
+
+
 @dataclass(frozen=True)
 class SymbolRun:
     """One candidate under one set of rules, counted from when it was first seen."""
@@ -191,6 +259,8 @@ class SymbolRun:
     first_eligible_utc: str | None
     entries: int
     unknown_minutes: int
+    #: After the first eligible minute (evaluation only, uses later minutes).
+    outcome: dict[str, Any] | None = None
 
     @property
     def ever_eligible(self) -> bool:
@@ -221,7 +291,8 @@ def run_symbol(
         elif state == "unknown":
             unknown += 1
         previous = state
-    return SymbolRun(eligible, counted, first, entries, unknown)
+    after = None if first is None else outcome(minutes, _parse(first))
+    return SymbolRun(eligible, counted, first, entries, unknown, after)
 
 
 @dataclass(frozen=True)
@@ -256,6 +327,8 @@ def summarize(candidates: Sequence[Candidate], grid: Sequence[Rules]) -> list[di
                 "median_minutes_to_first_eligible": None
                 if not delays
                 else round(statistics.median(delays), 1),
+                # After each symbol's first eligible minute: evaluation only, later minutes.
+                "outcomes": outcome_summary([run.outcome for run in runs.values()]),
                 "symbols": {symbol: asdict(run) for symbol, run in sorted(runs.items())},
             }
         )

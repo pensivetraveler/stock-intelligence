@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import statistics
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import fields
@@ -35,6 +36,7 @@ from services.screening.flow_simulator import (
     GetHalts,
     Rules,
     api_fetchers,
+    outcome_summary,
     simulate,
 )
 
@@ -170,6 +172,12 @@ def compare(
     """
     rows: list[dict[str, Any]] = []
     symbol_delta: dict[str, int] = {}
+    # Paired: symbols eligible under both rule sets; first eligible time moved by (minutes).
+    earlier_by: list[float] = []
+    live_outcomes: list[Any] = []
+    common_outcomes: list[Any] = []
+    admitted_outcomes: list[Any] = []
+    dropped_outcomes: list[Any] = []
     admitted: list[str] = []
     dropped: list[str] = []
     for document in sessions:
@@ -180,8 +188,17 @@ def compare(
             symbol_delta[key] = run["eligible_minutes"] - before["eligible_minutes"]
             if run["eligible_minutes"] and not before["eligible_minutes"]:
                 admitted.append(key)
+                admitted_outcomes.append(run.get("outcome"))
             if before["eligible_minutes"] and not run["eligible_minutes"]:
                 dropped.append(key)
+                dropped_outcomes.append(before.get("outcome"))
+            if before["eligible_minutes"]:
+                live_outcomes.append(before.get("outcome"))
+            if run["eligible_minutes"] and before["eligible_minutes"]:
+                common_outcomes.append(run.get("outcome"))
+                moved = _minutes_between(before["first_eligible_utc"], run["first_eligible_utc"])
+                if moved is not None:
+                    earlier_by.append(moved)
         record = document.get("record", {})
         rows.append(
             {
@@ -253,7 +270,36 @@ def compare(
         "gate": {"passed": not reasons, "reasons": reasons},
         "admitted": admitted,
         "dropped": dropped,
+        "paired": {
+            "symbols": len(earlier_by),
+            "first_eligible_earlier": sum(1 for m in earlier_by if m > 0),
+            "first_eligible_later": sum(1 for m in earlier_by if m < 0),
+            "first_eligible_same": sum(1 for m in earlier_by if m == 0),
+            "median_minutes_earlier": None
+            if not earlier_by
+            else round(statistics.median(earlier_by), 1),
+        },
+        # After each symbol's first eligible minute: evaluation only, uses later minutes.
+        "outcomes": {
+            "live": outcome_summary(live_outcomes),
+            "proposed_common": outcome_summary(common_outcomes),
+            "proposed_admitted": outcome_summary(admitted_outcomes),
+            "live_dropped": outcome_summary(dropped_outcomes),
+        },
     }
+
+
+def _minutes_between(live: str | None, proposed: str | None) -> float | None:
+    """How many minutes earlier the proposal first made the symbol eligible."""
+    if live is None or proposed is None:
+        return None
+    start = datetime.fromisoformat(live.replace("Z", "+00:00"))
+    other = datetime.fromisoformat(proposed.replace("Z", "+00:00"))
+    return (start - other).total_seconds() / 60
+
+
+def _num(value: float | None, unit: str = "%") -> str:
+    return "—" if value is None else f"{value:+.2f}{unit}" if unit == "%" else f"{value}{unit}"
 
 
 def _pair(values: Sequence[Any]) -> str:
@@ -266,6 +312,8 @@ def brief_markdown(proposal: Mapping[str, Any]) -> str:
     checks = comparison["checks"]
     live, proposed = comparison["live"], comparison["proposed"]
     gate_info = comparison["gate"]
+    outcomes = comparison["outcomes"]
+    paired = comparison["paired"]
     lines = [
         "# 3단계 수급 숫자 변경 제안 — 외부 검토 브리프",
         "",
@@ -350,13 +398,40 @@ def brief_markdown(proposal: Mapping[str, Any]) -> str:
         + ("통과" if gate_info["passed"] else "미통과 — " + "; ".join(gate_info["reasons"]))
         + ".",
         "",
+        "## 결과 지표(평가용, 판정 뒤 자료)",
+        "",
+        "판정에는 쓰지 않는 값이다. 각 종목이 처음 대상이 된 분의 종가를 기준으로 그 뒤 "
+        "봉을 본다. 첫 닿음은 +20%(기본 목표)와 −8%(손절) 중 먼저 닿은 쪽이고, 한 분에 둘 "
+        "다 닿으면 손절로 센다. 첫 대상 진입만 보고 다시 들어온 경우는 보지 않는다.",
+        "",
+        "| 묶음 | 종목·세션 | 30분 뒤 수익률 중앙값 | 30분 최대 상승 | 30분 최대 하락 "
+        "| 60분 뒤 | 목표 먼저 / 손절 먼저 / 둘 다 아님 |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+        *[
+            f"| {label} | {o['symbols']} | {_num(o['median_return_30m'])} | "
+            f"{_num(o['median_max_up_30m'])} | {_num(o['median_max_down_30m'])} | "
+            f"{_num(o['median_return_60m'])} | {o['first_touch_target']} / "
+            f"{o['first_touch_stop']} / {o['first_touch_neither']} |"
+            for label, o in (
+                ("현재 규칙의 대상", outcomes["live"]),
+                ("제안에서도 대상(같은 종목, 제안 기준 진입)", outcomes["proposed_common"]),
+                ("제안에서 새로 대상", outcomes["proposed_admitted"]),
+                ("제안에서 빠짐", outcomes["live_dropped"]),
+            )
+        ],
+        "",
+        f"- 같은 종목끼리 짝지은 첫 대상 시각: {paired['symbols']}개 중 제안이 더 이름 "
+        f"{paired['first_eligible_earlier']}, 같음 {paired['first_eligible_same']}, 늦음 "
+        f"{paired['first_eligible_later']}(중앙값 {_num(paired['median_minutes_earlier'], '분')} "
+        "앞당김).",
+        "",
         "## 한계",
         "",
         "- 세션이 끝난 뒤 받은 봉(Alpaca SIP 1분봉)으로 다시 만든 값이다. 그때 실시간 감시가 본 "
         "봉과 다를 수 있다.",
         "- 2단계(재료) 판정은 적용하지 않았다. 기록된 후보를 모두 되돌렸다.",
-        "- '대상'이었다는 것은 매수 주문이 나갔거나 수익이 났다는 뜻이 아니다. 이 비교에는 "
-        "매매 결과가 없다.",
+        "- '대상'이었다는 것은 매수 주문이 나갔다는 뜻이 아니다. 결과 지표는 첫 대상 분 "
+        "종가 기준의 가격 움직임일 뿐 체결·수수료·슬리피지를 넣은 매매 결과가 아니다.",
         "- 후보는 처음 보인 시각 뒤의 분만 셌다. 그 앞의 분은 창을 채우는 데만 썼다.",
         "",
         "## 질문",
