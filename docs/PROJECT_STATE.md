@@ -3741,3 +3741,12 @@
 - **사용자 확정(12-02, "그렇게 확정"):** 클라우드 유지, 로컬은 32GB 증설 뒤 오프라인 대체 후보로 측정만, 측정 전 OpenRouter 후보 평가 먼저. 런타임 선설치 안 함. ADR 0062 accepted(방향).
 - **OpenRouter 후보 평가(`[회신 #siw-infra-2]`, 12-02):** `nir-judge-6` 33건, 기준 luna 1.0. gemma-4-26b-a4b 0.985(2000토큰, 5.0초), gpt-oss-20b 0.987(8000토큰 필요, 24.4초), qwen3.6-35b-a3b 0.994(public만, 8000토큰, 35.8초). 로컬 측정 순서: gemma4:26b → gpt-oss:20b, qwen 제외(ADR 0062).
 - **남은 것:** 32GB·2TB 증설(#263), 증설 뒤 측정(#455).
+
+## 2026-12-02 3단계 조건 시뮬레이터(ADR 0057 구현 단위 8, mondash #135)
+
+- **한 일:** 사용자 지시("59, 135 시작")로 `services/screening/flow_simulator.py`를 만들었다. 지난 세션의 U0 후보에 3단계 판정을 다른 숫자로 되돌려, 조건 묶음마다 대상이 된 후보 수와 분 수를 낸다. 실시간 판정 코드는 바꾸지 않았다. 확정값으로 돌리면 `flow_watch.timeline`과 같다(시험).
+- **실행한 것:**
+  - `uv run pytest -q tests/screening/test_flow_simulator.py tests/screening/test_flow_watch.py`: 48개 통과.
+  - `ruff check`·`ruff format --check`·`mypy`: 문제 없음.
+  - 12-01 세션(미니PC 사본) 후보 97개를 묶음 12개로 돌렸다(34초). 확정값 결과가 `/v1/screening/flow`와 15종목 모두 같았다. 결과는 ADR 0057 "조건 시뮬레이터 구현".
+- **남은 것:** 외부 검토(Codex) 모듈의 범위(사용자 결정), 여러 세션 한 번에 돌리기, 2단계 반영, 화면.
