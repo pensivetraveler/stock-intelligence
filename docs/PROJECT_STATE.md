@@ -3771,4 +3771,5 @@
   - 앱: `live-bars.ts`(병합·끊김 처리·오버레이), `market-api.ts`(`openLiveBars`), `Workspace.tsx`(별도 소켓, 차트별 구독 의사, 리플레이 때 비움), `ChartPanel.tsx`(그릴 수 있는 차트 판정, 60초·재연결 뒤 REST 다시 조회, 범례), `PriceChart.tsx`(live 캔들·거래량 시리즈), 색·문구(영·한).
 - **데이터 규칙:** 실시간 봉은 저장하지 않고(bar cache·tick store 모두) REST 봉 배열에 넣지 않는다. final REST 봉이 이기고 provisional REST 캔들만 화면에서 대신한다. 토스·메리츠 체결은 차트에 들어가지 않는다. 리플레이·지난 날짜에는 구독하지 않는다.
 - **시험:** `tests/market_data/test_alpaca_stream.py` 6개, `apps/desktop/src/live-bars.test.ts` 8개, `Workspace.test.tsx` 2개 추가. 전체 결과는 PR에 적는다.
-- **확인 못 한 것:** 데스크톱 앱 장중 실제 표시(병합·배포 뒤), `b`·`u` 실수신과 형성 봉 대 공식 분봉 차이, 미니PC `watch-halts`와의 연결 한도 충돌 여부.
+- **연결 한도(12-03):** 권한 확인 시각에 미니PC `watch-halts`도 연결 중이었고(운영 인프라 회신), 사용자가 두 키가 같은 Alpaca 계정이라고 확인했다. 이 계정은 SIP 스트림 동시 연결 2개 이상을 허용한다. 정확한 한도 값은 미확인.
+- **확인 못 한 것:** 데스크톱 앱 장중 실제 표시(병합·배포 뒤), `b`·`u` 실수신과 형성 봉 대 공식 분봉 차이, 계정 연결 한도의 정확한 값.
