@@ -83,13 +83,13 @@ The collector's own store (`data/screeners/kiwoom_condition_watch.sqlite3`, open
 - **The new day:** every session's first watch (one minute after 04:00 ET) received events, from the first session on (11-09: 194 events before 09:30 ET).
 - **The regular open:** the watch spanning 09:30 ET received events after 09:30 on all nine sessions that had one (11 to 55 events each).
 - **Silent subscriptions during the day:** of 276 renewals, 267 had a fresh list equal to where the previous watch ended. The other nine differed by one ticker each. In eight, that ticker had an event within 26 s of the boundary on one side or the other (a flickering ticker caught by the switch), so no subscription went silent. One (AIXI, 11-13 09:31 ET) was on the list for the whole previous watch with no event and missing from the next list: one leave was not reported, or it left during the switch. Differences after a lost connection (seven) or overnight are expected and shown by `differs_from_previous`.
-- **100-ticker limit:** the largest list a subscription answered had 68 tickers, so the limit was never reached.
+- **100-ticker limit:** the largest list a subscription answered had 68 tickers, so the limit was never reached. Check on 2026-12-02 (mini-PC records, 11-30 to 12-02 14:31Z): the largest starting list was 78 tickers, still under 100, and field `907` was `2` in all 3,154 entry and leave events.
 - **Resending after a reconnect:** not needed, since every reconnect opens a new subscription and records its fresh list.
 
 ## Not verified
 
 - what `907` means (it is always `2`; see above);
-- whether the 100-ticker limit applies to the realtime list (largest list so far: 68);
+- whether the 100-ticker limit applies to the realtime list (largest list so far: 78, mini-PC 2026-12-01);
 - whether a subscription can turn silent at a moment not yet seen; the 30-minute renewal bounds it, and the records so far show no such silence after 11-05.
 
 ## Revisit when
