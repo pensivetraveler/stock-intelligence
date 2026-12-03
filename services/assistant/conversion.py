@@ -22,7 +22,7 @@ from typing import Any
 import httpx
 
 from services.agents.commentary import API_URL, API_VERSION, LANGUAGES
-from services.backtest.indicators import INDICATORS
+from services.backtest.indicators import INDICATORS, SOURCE_INDICATORS, SOURCES
 from services.backtest.strategy import fingerprint, validate_definition
 from services.review.conversation import ConversationError
 
@@ -60,9 +60,14 @@ Condition: {{"all": [Condition...]}} | {{"any": [Condition...]}} |
  {{"op": "cross_above"|"cross_below"|"gt"|"gte"|"lt"|"lte", "left": Operand, "right": Operand}} |
  {{"time": {{"from": "09:45", "to": "15:30"}}}} (the bar's start in exchange time; from included,
  to excluded; same day; intraday only)
-Operand: {{"indicator": id, "params": {{...}}, "output": name, "offset": n}} |
+Operand: {{"indicator": id, "params": {{...}}, "output": name, "offset": n,
+ "source": {sources}}} |
  {{"price": "open"|"high"|"low"|"close"|"volume", "offset": n}} | {{"value": "70"}}
- ("offset" is optional: n bars back, 1 to 500.)
+ ("offset" is optional: n bars back, 1 to 500. "source" is optional: the price the indicator
+ reads, the close when left out; in Pine it is the first argument, as hl2 in ta.rsi(hl2, 14).
+ Only these take a source: {source_indicators}. Give it whenever the indicator reads anything
+ but the close; a condition reading any other indicator from anything but the close is
+ unconvertible.)
 
 Indicators (id: default params; outputs):
 {indicators}
@@ -172,10 +177,21 @@ def indicator_catalogue() -> str:
     )
 
 
+def source_fields() -> dict[str, str]:
+    """The operand `source` placeholders of the rules format (ADR 0039), shared with technique
+    drafts, which reuse that part of `SYSTEM`."""
+    return {
+        "sources": "|".join(f'"{source}"' for source in SOURCES),
+        "source_indicators": ", ".join(sorted(SOURCE_INDICATORS)),
+    }
+
+
 def system_prompt(language: str) -> str:
     if language not in LANGUAGES:
         raise ConversationError("language must be en or ko")
-    return SYSTEM.format(language=LANGUAGES[language], indicators=indicator_catalogue())
+    return SYSTEM.format(
+        language=LANGUAGES[language], indicators=indicator_catalogue(), **source_fields()
+    )
 
 
 def request_text(code: str, conditions: list[str]) -> str:
