@@ -106,7 +106,7 @@ def bars(days: list[date], values: list[tuple[str, str]]) -> dict[date, DailyBar
     }
 
 
-def test_window_holds_until_the_first_close_below_the_reference_low() -> None:
+def test_window_holds_until_the_first_close_below_the_hold_line() -> None:
     days = sessions(date(2026, 11, 6), 7)  # Fri 11-06 .. Mon 11-16
     found = bars(
         days,
@@ -121,7 +121,7 @@ def test_window_holds_until_the_first_close_below_the_reference_low() -> None:
         ],
     )
     (window,) = hold_windows("SURGE", [days[1], days[2]], found, days)
-    assert window.reference_low == Decimal("4.00")
+    assert window.hold_line == Decimal("4.00")
     assert window.status == "ended" and window.end_date == days[4]
     assert window.held_days == 2
     assert window.reentries == [days[2]]
@@ -143,7 +143,7 @@ def test_entry_after_the_window_or_on_its_last_day_starts_a_new_d0() -> None:
     )
     first, second = hold_windows("SURGE", [days[1], days[2]], found, days)
     assert first.status == "ended" and first.end_date == days[2]
-    assert second.d0 == days[2] and second.reference_low == Decimal("3.00")
+    assert second.d0 == days[2] and second.hold_line == Decimal("3.00")
     assert second.status == "holding" and second.held_days == 3
 
 
@@ -151,7 +151,7 @@ def test_missing_bars_are_reported_not_guessed() -> None:
     days = sessions(date(2026, 11, 6), 4)
     found = bars(days[1:], [("4.20", "6.00"), ("5.00", "5.50"), ("5.00", "5.50")])
     (window,) = hold_windows("SURGE", [days[1]], found, days)
-    assert window.status == "no_bars" and window.reference_low is None
+    assert window.status == "no_bars" and window.hold_line is None
     assert window.note == "no final daily bar for the session before D0"
     # A session without a final bar inside a window neither holds nor ends it.
     found = bars(days, [("4.00", "4.10"), ("4.20", "6.00"), ("5.0", "5.5"), ("5.0", "5.5")])
@@ -227,7 +227,7 @@ def test_api_reports_windows_from_the_record(tmp_path: Path) -> None:
     windows = {item["symbol"]: item for item in document["windows"]}
     assert set(windows) == {"SURGE", "LATE"}
     surge = windows["SURGE"]
-    assert surge["reference_low"] == "4" and surge["status"] == "holding"
+    assert surge["hold_line"] == "4" and surge["status"] == "holding"
     assert surge["held_days"] == 3 and surge["current_offset"] == 3
     assert surge["first_entry_kst"] == "2026-11-10 00:00"
     late = windows["LATE"]

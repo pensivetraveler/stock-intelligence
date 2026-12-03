@@ -12858,7 +12858,7 @@
       }
     },
     "SurgeHoldWindows": {
-      "description": "일봉 시세 유지 구간(2026-12-04 사용자 정의, ADR 0057): D0 is a session in which the condition (ADR 0051) added the symbol during regular hours (09:30-16:00 New York); reference_low = min(low of the session before D0, low of D0); the window holds while each later session's regular close is >= reference_low and ends on the first close below it. Re-entries while holding continue the window. Read from the condition record and final daily bars only. Not an order.",
+      "description": "일봉 시세 유지 구간(2026-12-04 사용자 정의, ADR 0057): D0 is a session in which the condition (ADR 0051) added the symbol during regular hours (09:30-16:00 New York); hold_line (시세 유지선) = min(low of the session before D0, low of D0); the window holds while each later session's regular close is >= hold_line and ends on the first close below it. Re-entries while holding continue the window. Read from the condition record and final daily bars only. Not an order.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -12890,7 +12890,7 @@
             "rule",
             "condition_name",
             "d0",
-            "reference_low",
+            "hold_line",
             "held",
             "calendar_id",
             "calendar_version"
@@ -12916,7 +12916,7 @@
               "minLength": 1,
               "maxLength": 200
             },
-            "reference_low": {
+            "hold_line": {
               "type": "string",
               "minLength": 1,
               "maxLength": 200
@@ -13042,7 +13042,7 @@
               "previous_session",
               "low_previous",
               "low_d0",
-              "reference_low",
+              "hold_line",
               "status",
               "end_date",
               "held_days",
@@ -13100,7 +13100,7 @@
                   }
                 ]
               },
-              "reference_low": {
+              "hold_line": {
                 "anyOf": [
                   {
                     "$ref": "#/$defs/DecimalString"
