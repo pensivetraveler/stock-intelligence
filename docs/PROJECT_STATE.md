@@ -3801,6 +3801,21 @@
   - `scripts/indicator_parity_fixture.py`: 봉과 케이스는 두고 엔진으로 출력을 다시 계산하며, 빠진 지표는 기본 설정 케이스로 넣는다. `--check`는 쓰지 않고 비교만 한다. 지금 파일을 그대로 재현한다(Prettier 뒤 바이트 동일).
 - **남은 것(결정 대기, mondash stock-intelligence-501):** 백테스트 규칙에서 가격 원천(source, ADR 0039)·수식 지표(ADR 0026)·다른 시간대 지표(ADR 0027·0034)를 쓸 수 없다. 차트에서 (H+L)/2로 본 RSI를 규칙으로 옮기면 종가 기준이 된다.
 
+## 2026-12-03 백테스트 규칙의 지표 소스(ADR 0039 개정, mondash stock-intelligence-501 B1)
+
+- **사용자 결정:** "B1 시작". 전략·기법 세션 회신 [회신 #ind-1]의 순서는 B1 → B3(큰 시간대만) → B2 보류다.
+- **한 일:**
+  - 엔진 `compute(..., source=)`에 `SOURCE_INDICATORS` 13개를 두었다. 차트의 `sourceInput`과 같은 목록이다.
+  - 규칙 피연산자에 `source`를 받는다. 종가이거나 없으면 저장하지 않아 기존 SHA-256이 그대로다.
+  - 규칙 편집기에 소스 칸을 넣었다.
+  - Pine 템플릿이 `close` 자리에 소스를 쓴다.
+  - fixture에 소스 케이스 6개와 `source_indicators`를 넣었다.
+  - 자세한 내용은 [ADR 0039](decisions/0039-indicator-style-and-lower-timeframes.md) "Amendment 2026-12-03"에 있다.
+- **반영 안 함:**
+  - 기법 카드 스크립트 변환(`script_rules.py`)과 Pine → 규칙 변환 프롬프트(`conversion.py`)가 소스를 쓰지 않는다. 담당 세션이 후속으로 맞춘다.
+  - 리뷰 도구와 Python `ctx.indicator`는 아직 종가로만 계산한다.
+- **다음:** B3(규칙의 큰 시간대 지표). 금요일 마감 뒤 게시된 주봉이 다음 거래일부터 보이는지, 휴장일이 낀 주의 경계가 차트와 같은지 fixture로 맞춘다. 착수는 승인 뒤에 한다.
+
 ## 2026-12-03 키움 10호가를 실시간 시세 패널 출처로 추가(ADR 0013 덧붙임)
 
 - **요청:** 사용자 "키움 10호가 붙여줘"(12-03, 다층 호가가 되는지 물은 뒤).

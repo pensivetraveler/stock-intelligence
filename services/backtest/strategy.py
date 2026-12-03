@@ -16,7 +16,14 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from services.backtest.indicators import INDICATORS, Bar, Series, compute
+from services.backtest.indicators import (
+    INDICATORS,
+    SOURCE_INDICATORS,
+    SOURCES,
+    Bar,
+    Series,
+    compute,
+)
 from services.custom_indicators.runner import IndicatorError, clean_params
 
 COMPARISONS = ("cross_above", "cross_below", "gt", "gte", "lt", "lte")
@@ -146,9 +153,16 @@ def _current_operand(value: object, custom: CustomLookup | None = None) -> dict[
         output = value.get("output", spec.outputs[0])
         if output not in spec.outputs:
             raise StrategyError(f"{indicator_id} has no output {output!r}")
-        extra = set(value) - {"indicator", "params", "output"}
+        extra = set(value) - {"indicator", "params", "output", "source"}
         if extra:
             raise StrategyError(f"unexpected operand fields: {', '.join(sorted(extra))}")
+        # The chart's "Source" (ADR 0039); the close when absent, so older definitions
+        # keep their meaning and fingerprint.
+        source = value.get("source", "close")
+        if source not in SOURCES:
+            raise StrategyError(f"source must be one of {', '.join(SOURCES)}")
+        if source != "close" and indicator_id not in SOURCE_INDICATORS:
+            raise StrategyError(f"{indicator_id} takes no source: it reads more than the close")
         clean: dict[str, float] = {}
         for name, number in params.items():
             if name not in spec.params:
@@ -160,7 +174,10 @@ def _current_operand(value: object, custom: CustomLookup | None = None) -> dict[
             compute(str(indicator_id), [], clean)  # checks the parameter ranges
         except ValueError as exc:
             raise StrategyError(str(exc)) from exc
-        return {"indicator": indicator_id, "params": clean, "output": output}
+        operand: dict[str, Any] = {"indicator": indicator_id, "params": clean, "output": output}
+        if source != "close":
+            operand["source"] = source
+        return operand
     if set(value) == {"price"}:
         if value["price"] not in PRICES:
             raise StrategyError(f"price must be one of {', '.join(PRICES)}")
@@ -479,7 +496,13 @@ class RuleEvaluator:
         if parse_custom(operand["indicator"]) is not None:
             raise StrategyError(f"{operand['indicator']} was not computed for this run")
         if key not in self._cache:
-            outputs = compute(operand["indicator"], self.bars, operand["params"], self.time_zone)
+            outputs = compute(
+                operand["indicator"],
+                self.bars,
+                operand["params"],
+                self.time_zone,
+                operand.get("source", "close"),
+            )
             self._cache[key] = outputs[operand["output"]]
         return self._cache[key]
 

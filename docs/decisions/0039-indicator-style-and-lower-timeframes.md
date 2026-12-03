@@ -53,6 +53,19 @@ At the user's request, the parts first left out were added.
 - **Opacity:** a 0–100 % slider beside each output's colour. The colour is drawn as rgba.
 - **Precision:** default, or 0 to 8 decimals, for the legend and the indicator's price scale.
 
+### Amendment 2026-12-03: the source in backtest rules
+
+Until now the source existed only on the chart. A rule operand always read the close, so an RSI viewed on (H+L)/2 became a close-based RSI when it was written as a rule, without any warning. The SIW 전략·기법 session agreed to this order ([요청 #ind-1]), and the user approved it ("B1 시작").
+
+- **Engine:** `compute(..., source=)` in `services/backtest/indicators.py` replaces each close with the source price before the formula runs, as the chart's `withSource` does. `SOURCE_INDICATORS` lists the same 13 indicators as the chart's `sourceInput`. Any other indicator, or an unknown source, is refused.
+- **Rules:** an indicator operand may carry `source`. If it is absent or `close`, the source is left out of the stored definition, so older strategies keep their meaning and SHA-256. Python indicator operands (`py:`) take no source.
+- **Editor:** the rule builder shows a source choice for those indicators.
+- **Pine template:** the source replaces `close` in the indicator's Pine expression, so `ta.rsi(hl2, 14)` is written instead of a silent close.
+- **Parity:** `parity.json` holds source cases (sma open, rsi hl2, macd hlc3, bb ohlc4, stochrsi low, roc high) and `source_indicators`. Both TypeScript and Python check them.
+- **Not yet:**
+  - The technique card script conversion (`script_rules.py`) and the Pine → rules conversion prompt (`services/assistant/conversion.py`) do not write `source`. Their owning sessions follow up.
+  - The Claude review tool (`services/review/tools.py`) and `ctx.indicator` in Python strategies and indicators still compute on the close.
+
 ## Alternatives considered
 
 - **A full copy of TradingView's indicator engine (Pine-like inputs and plots):** much larger than asked. The catalog and the formula indicators already cover the inputs.

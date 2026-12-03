@@ -150,6 +150,13 @@ class _Writer:
                 self.unsupported.append(f"{where}: indicator {ident} has no Pine form here")
                 return None
             outputs = dict(builder(operand.get("params") or {}))
+            source = operand.get("source", "close")
+            if source != "close":
+                # Source indicators read only the close, so each `close` is the source
+                # (ADR 0039); Pine names the sources as the engine does.
+                outputs = {
+                    key: re.sub(r"\bclose\b", source, value) for key, value in outputs.items()
+                }
             declared = outputs.pop("__tuple__", None)
             if declared is not None and declared not in self.lines:
                 self.lines.append(declared)

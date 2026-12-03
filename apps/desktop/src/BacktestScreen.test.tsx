@@ -238,6 +238,35 @@ describe("backtest screen", () => {
     expect(definition.trailing_stop).toEqual({ mode: "pct", value: "5" });
   });
 
+  it("saves an indicator source and offers none where the chart has none", async () => {
+    const api = fakeApi();
+    renderScreen(api);
+    fireEvent.change(screen.getAllByLabelText("Condition 1 left source")[0], {
+      target: { value: "hl2" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save and run" }));
+    await waitFor(() => expect(api.saveStrategy).toHaveBeenCalled());
+    const [, definition] = vi.mocked(api.saveStrategy).mock.calls[0];
+    const entry = definition.entry as {
+      left: { source?: string };
+      right: object;
+    };
+    expect(entry.left.source).toBe("hl2");
+    expect(entry.right).not.toHaveProperty("source");
+    // Entry and exit each have a condition 1: switching the entry's to ATR (no
+    // source on the chart) leaves only the exit's source.
+    const before = screen.getAllByLabelText("Condition 1 left source").length;
+    fireEvent.change(
+      screen.getAllByLabelText("Condition 1 left indicator")[0],
+      {
+        target: { value: "atr" },
+      },
+    );
+    expect(screen.getAllByLabelText("Condition 1 left source")).toHaveLength(
+      before - 1,
+    );
+  });
+
   it("refuses to mix currencies in one run", () => {
     renderScreen(fakeApi());
     fireEvent.click(screen.getByLabelText("005930"));
