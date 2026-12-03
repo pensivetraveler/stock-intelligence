@@ -7,6 +7,7 @@ import type {
 
 import type { StrategyDefinition } from "./backtest-api";
 import { isCustomType, latestCustom } from "./custom-indicators";
+import { INTRADAY_HIGHER } from "./higher-timeframe";
 import type { Language } from "./i18n";
 import {
   INDICATOR_BY_ID,
@@ -79,6 +80,13 @@ export const SIZING_MODES = [
 ] as const;
 export type SizingMode = (typeof SIZING_MODES)[number];
 
+/**
+ * Larger timeframes a rule's indicator can be computed on (ADR 0039 amendment B3). The
+ * engine checks at run time that the choice is larger than the run's timeframe.
+ */
+export const RULE_TIMEFRAMES = [...INTRADAY_HIGHER, "1d", "1w"] as const;
+export type RuleTimeframe = (typeof RULE_TIMEFRAMES)[number];
+
 export type OperandDraft =
   | {
       kind: "indicator";
@@ -87,6 +95,8 @@ export type OperandDraft =
       output: string;
       /** The price read instead of the close (ADR 0039); absent means the close. */
       source?: PriceSource;
+      /** Computed on this larger timeframe (B3); absent means the run's own bars. */
+      timeframe?: RuleTimeframe;
       /** This many bars back; absent means the current bar. */
       offset?: number;
       /** A fixed multiple of the value ("1.3" x the average volume); absent means 1. */
@@ -222,6 +232,7 @@ function operandJson(operand: OperandDraft): Record<string, unknown> {
       ...(operand.source && operand.source !== "close"
         ? { source: operand.source }
         : {}),
+      ...(operand.timeframe ? { timeframe: operand.timeframe } : {}),
       ...back,
       ...scaled,
     };
@@ -334,6 +345,9 @@ function operandDraft(value: unknown): OperandDraft | null {
       ...((PRICE_SOURCES as readonly unknown[]).includes(item.source) &&
       item.source !== "close"
         ? { source: item.source as PriceSource }
+        : {}),
+      ...((RULE_TIMEFRAMES as readonly unknown[]).includes(item.timeframe)
+        ? { timeframe: item.timeframe as RuleTimeframe }
         : {}),
       ...back,
     };

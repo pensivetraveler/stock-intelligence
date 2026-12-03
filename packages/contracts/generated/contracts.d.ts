@@ -3176,6 +3176,26 @@ export interface BacktestResults {
      * Bar-count mode: the number of bars asked for; bar_count is how many were found.
      */
     bar_count_requested?: number;
+    /**
+     * Larger-timeframe bars that rule operands were computed on (ADR 0039 amendment B3), pinned like the run's own bars.
+     */
+    higher_timeframes?: {
+      timeframe: "15m" | "30m" | "60m" | "120m" | "240m" | "1d" | "1w";
+      /**
+       * Final larger bars that closed before the run's first bar, used only to warm the indicators up.
+       */
+      warmup_bars: number;
+      requested_start_utc?: UtcTimestamp;
+      requested_end_utc?: UtcTimestamp;
+      source_ids?: Identifier[];
+      feed_scopes?: Identifier[];
+      adjustments?: Identifier[];
+      dataset_revisions?: Identifier[];
+      bar_count: number;
+      missing_interval_count?: number;
+      non_final_bar_count?: number;
+      bars_sha256?: string;
+    }[];
   }[];
   warnings: string[];
   /**

@@ -11,6 +11,9 @@ The template is for a side-by-side check, not a copy of the engine:
   the bar after the fill; the engine also checks the fill bar. Pine decides by its own rule
   which of a stop and a target in one bar came first; the engine takes the stop.
 - `max_positions` limits the engine's whole portfolio; one Pine chart holds one symbol.
+- A larger-timeframe operand becomes `request.security(..., lookahead_off)`, which shows a
+  larger bar once it closes. The engine also waits for the bar's publication
+  (`available_at`), so after a delayed publication it may step one bar later.
 - Costs (fee rate, slippage) belong to a run, not to the strategy: set them in the
   strategy's Properties to match the run being compared.
 """
@@ -24,6 +27,16 @@ TEMPLATE_VERSION = 1
 
 _PRICES = {"open", "high", "low", "close", "volume"}
 _OPS = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<="}
+# Rule timeframes (B3) as Pine timeframe strings.
+_PINE_TIMEFRAMES = {
+    "15m": "15",
+    "30m": "30",
+    "60m": "60",
+    "120m": "120",
+    "240m": "240",
+    "1d": "D",
+    "1w": "W",
+}
 
 
 def _num(value: Any) -> str:
@@ -161,8 +174,19 @@ class _Writer:
             if declared is not None and declared not in self.lines:
                 self.lines.append(declared)
             output = operand.get("output") or next(iter(outputs))
+            timeframe = operand.get("timeframe")
             if output not in outputs:
                 expression = None
+            elif timeframe is not None:
+                if declared is not None:
+                    self.unsupported.append(
+                        f"{where}: {ident} on {timeframe} has no Pine form here"
+                    )
+                    return None
+                expression = self.series(
+                    f'request.security(syminfo.tickerid, "{_PINE_TIMEFRAMES[timeframe]}", '
+                    f"{outputs[output]}, lookahead = barmerge.lookahead_off)"
+                )
             elif declared is not None:
                 expression = outputs[output]
             else:

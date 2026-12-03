@@ -39,10 +39,13 @@ from services.backtest.sandbox import StrategyProcess
 from services.backtest.setup import SetupState, line, new_legs
 from services.backtest.strategy import (
     CustomLookup,
+    HigherBars,
     RuleEvaluator,
     StrategyError,
     canonical,
+    higher_choices,
     parse_custom,
+    visible_index,
 )
 from services.custom_indicators import runner as custom_runner
 
@@ -147,6 +150,56 @@ def _operands(condition: dict[str, Any] | None) -> Iterator[dict[str, Any]]:
     yield condition["right"]
 
 
+def _rules(definition: dict[str, Any]) -> tuple[dict[str, Any] | None, ...]:
+    setup = definition.get("setup")
+    if setup is not None:
+        return (setup["base"], setup["breakout"])
+    return (definition.get("entry"), definition.get("exit"))
+
+
+def higher_lookbacks(definitions: Sequence[dict[str, Any]]) -> dict[str, int]:
+    """Larger timeframes the rules read (B3), each with its longest look-back in larger
+    bars: the sum of an operand's whole-number settings, which covers chained ones such
+    as MACD's or Ichimoku's. Several definitions: a walk-forward's variants."""
+    found: dict[str, int] = {}
+    for definition in definitions:
+        if definition.get("type") != "rules":
+            continue
+        for rule in _rules(definition):
+            for operand in _operands(rule):
+                timeframe = operand.get("timeframe")
+                if timeframe is None:
+                    continue
+                params = operand.get("params", {}).values()
+                lookback = int(sum(v for v in params if float(v).is_integer()))
+                found[timeframe] = max(found.get(timeframe, 0), lookback)
+    return found
+
+
+def _higher_bars(
+    timeframes: set[str], item: InstrumentInput, final: Sequence[EngineBar]
+) -> dict[str, HigherBars]:
+    """Each larger timeframe's final bars, and what each of the run's bars may see."""
+    run_timeframe = str(item.pin.get("timeframe", ""))
+    allowed = higher_choices(run_timeframe)
+    out: dict[str, HigherBars] = {}
+    for timeframe in sorted(timeframes):
+        if timeframe not in allowed:
+            raise StrategyError(
+                f"a {timeframe} indicator needs a run on a smaller timeframe than "
+                f"{timeframe}; this run is on {run_timeframe}"
+            )
+        loaded = item.higher.get(timeframe)
+        if loaded is None:
+            raise StrategyError(f"{timeframe} bars were not loaded for {item.instrument_id}")
+        bars = [bar for bar in loaded.bars if bar.final]  # never a forming larger bar
+        out[timeframe] = HigherBars(
+            _indicator_bars(bars),
+            visible_index([bar.published for bar in bars], [bar.end for bar in final]),
+        )
+    return out
+
+
 def _custom_bars(bars: Sequence[EngineBar]) -> list[dict[str, Any]]:
     return [
         {
@@ -201,6 +254,7 @@ class RuleSignals:
             }
             for _type, item in sorted(saved.items())
         ]
+        timeframes = set(higher_lookbacks([definition]))
         self.evaluators: dict[str, RuleEvaluator] = {}
         for item in inputs:
             final = [b for b in item.bars if b.final]
@@ -209,6 +263,7 @@ class RuleSignals:
                 _indicator_bars(final),
                 item.time_zone,
                 self._custom_series(operands, saved, final, item, process),
+                higher=_higher_bars(timeframes, item, final),
             )
 
     @staticmethod

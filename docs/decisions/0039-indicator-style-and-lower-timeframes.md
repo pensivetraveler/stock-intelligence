@@ -67,6 +67,27 @@ Until now the source existed only on the chart. A rule operand always read the c
   - The technique card script conversion (`script_rules.py`) writes `source` when a condition slot carries one (2026-12-04): close or none is left out, and a source on an indicator outside `SOURCE_INDICATORS` (or on a price) leaves the item unscripted. The card schema (v2) has no `source` slot yet, so the extractor never fills it; adding one is a strict-schema change waiting for the user's decision.
   - The Claude review tool (`services/review/tools.py`) and `ctx.indicator` in Python strategies and indicators still compute on the close.
 
+### Amendment 2026-12-04: larger timeframes in backtest rules (B3)
+
+ADR 0027 and ADR 0034 left one point open: backtests could not use larger-timeframe indicators. A weekly SMA seen on a daily chart had to be written as a rule on daily bars. The SIW 전략·기법 session agreed to larger timeframes only, after B1 ([회신 #ind-1]). Smaller timeframes and formula indicators (B2) stay out. The user approved it ("B3 시작").
+
+- **Rules:** a built-in indicator operand may carry `timeframe`: 15m, 30m, 60m, 120m, 240m, 1d or 1w. If it is absent, the operand uses the run's own bars, so older strategies keep their SHA-256. Python indicator operands and prices take no timeframe. When a run starts, the timeframe must be larger than the run's, as on the chart (`higherChoices`). Otherwise the run fails with a message. `source`, `offset` and `mult` work as before. `offset` counts the run's bars: it is the value a bar earlier on the run's timeframe saw.
+- **Data:** for each larger timeframe in use, the run loads those bars through the same bar service as the chart (`services/backtest/data.py` `load_higher`).
+  - The range is the run's first to last bar, plus warm-up. The warm-up is three times the longest look-back plus five larger bars, at most 1,000. The look-back is the sum of the operand's whole-number settings, over every walk-forward variant.
+  - Weeks are read whole, Monday to Sunday. A week cut by the range is otherwise aggregated as complete, and would look final.
+  - Larger intraday buckets are read per session, at most 120 sessions with the run included. The warm-up is shortened to fit. A run longer than 120 sessions is refused.
+  - The bars are pinned in the run's `inputs[].higher_timeframes`: range, sources, revisions, count, warm-up count and SHA-256.
+- **No look-ahead:** the chart's rule (ADR 0027), in `visible_index`.
+  - Only final larger bars are used.
+  - A run bar sees the latest one whose publication time, `max(interval end, available_at)`, is no later than the run bar's own end.
+  - A week published after Friday's close is first seen on the next session. A week published at Friday's close is seen on that Friday's bar.
+  - A week shortened by a holiday ends on its last session, as on the chart (`aggregate_weekly`). Tests cover each case.
+- **Editor:** the rule builder offers a timeframe for built-in indicators: the run's own, or a larger one.
+- **Pine template:** writes `request.security(syminfo.tickerid, "W", ..., lookahead = barmerge.lookahead_off)`. Pine shows a larger bar once it closes. The engine also waits for `available_at`, so after a delayed publication the engine may step one bar later. DMI, whose outputs come from one tuple, is listed as unsupported on another timeframe.
+- **Not yet:**
+  - The review tools (`services/review/tools.py`, `whatif.py`) and paper or live signals (`services/paper_trading`) load no larger bars. A rule with `timeframe` fails there with "bars were not loaded" and never uses a wrong value.
+  - The technique card and Pine → rules conversions do not write `timeframe`.
+
 ## Alternatives considered
 
 - **A full copy of TradingView's indicator engine (Pine-like inputs and plots):** much larger than asked. The catalog and the formula indicators already cover the inputs.

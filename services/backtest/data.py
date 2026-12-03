@@ -41,6 +41,10 @@ def count_session_limit(timeframe: str, bar_count: int) -> int:
 
 
 MAX_DAILY_DAYS = 366 * 30
+#: Larger bars a rule operand warms up on at most, like the chart's MAX_WARMUP_BARS.
+MAX_HIGHER_WARMUP = 1_000
+#: Sessions of larger intraday bars at most (run plus warm-up), like the chart's 120.
+MAX_HIGHER_SESSIONS = 120
 MISSING_LIST_LIMIT = 50
 ASOF = re.compile(r"asof-(\d{4}-\d{2}-\d{2})")
 
@@ -60,6 +64,23 @@ class EngineBar:
     close: Decimal
     volume: Decimal
     final: bool
+    # When the bar became available (epoch seconds); None: at its end. Read only for
+    # larger-timeframe rule operands (B3), which wait for a bar's publication.
+    available: int | None = None
+
+    @property
+    def published(self) -> int:
+        """`max(interval end, available_at)`, the moment a later bar may see this one."""
+        return self.end if self.available is None else max(self.end, self.available)
+
+
+@dataclass
+class HigherInput:
+    """One larger timeframe's bars for rule operands (B3), pinned like the run's own."""
+
+    timeframe: str
+    bars: list[EngineBar]
+    pin: dict[str, Any]
 
 
 @dataclass
@@ -71,6 +92,8 @@ class InstrumentInput:
     warnings: list[str] = field(default_factory=list)
     # The same warnings as codes, so a screen can word them in its own language.
     warning_details: list[dict[str, Any]] = field(default_factory=list)
+    # Larger-timeframe bars by timeframe, loaded when rule operands ask for them (B3).
+    higher: dict[str, HigherInput] = field(default_factory=dict)
 
 
 def _epoch(text: str) -> int:
@@ -131,6 +154,7 @@ def load_instrument(
     adjustment: str = "raw",
     get_adjusted: GetAdjusted | None = None,
     bar_count: int | None = None,
+    max_sessions: int = MAX_INTRADAY_SESSIONS,
 ) -> InstrumentInput:
     if adjustment not in ADJUSTMENTS:
         raise InvalidBarsQueryError("adjustment must be raw, split_adjusted or fully_adjusted")
@@ -152,9 +176,9 @@ def load_instrument(
     elif bar_count is not None:
         ranges = [(w.regular_open_utc, w.regular_close_utc) for w in windows]
     else:
-        if len(windows) > MAX_INTRADAY_SESSIONS:
+        if len(windows) > max_sessions:
             raise InvalidBarsQueryError(
-                f"intraday backtests may span at most {MAX_INTRADAY_SESSIONS} sessions"
+                f"intraday backtests may span at most {max_sessions} sessions"
             )
         ranges = [(w.regular_open_utc, w.regular_close_utc) for w in windows]
 
@@ -198,6 +222,7 @@ def load_instrument(
             close=Decimal(bar["close"]),
             volume=Decimal(bar["volume"]),
             final=bool(bar["is_final"]),
+            available=_epoch(bar["available_at_utc"]) if "available_at_utc" in bar else None,
         )
         for bar in documents
     ]
@@ -292,3 +317,105 @@ def load_instrument(
             len(bars),
         )
     return InstrumentInput(instrument_id, str(calendar.zone), bars, pin, warnings, details)
+
+
+def _local_date(epoch: int, zone: Any) -> date:
+    return datetime.fromtimestamp(epoch, zone).date()
+
+
+def load_higher(
+    get_bars: GetBars,
+    item: InstrumentInput,
+    timeframe: str,
+    lookback: int,
+    as_of_utc: datetime | None = None,
+    adjustment: str = "raw",
+    get_adjusted: GetAdjusted | None = None,
+) -> HigherInput:
+    """Larger-timeframe bars for rule operands over `item`'s run (B3, ADR 0027/0034).
+
+    The range is the run's first to last bar plus warm-up for `lookback` (three times it
+    plus five larger bars, at most MAX_HIGHER_WARMUP), as the chart fetches them. Weeks
+    are read whole, Monday to Sunday, so a week cut by the range is never taken as a
+    final week. Larger intraday buckets are read per session, at most
+    MAX_HIGHER_SESSIONS sessions with the warm-up shortened to fit. Which bars a run
+    bar may see is decided later, by publication time (`visible_index`).
+    """
+    calendar = calendar_for(item.instrument_id)
+    zone = calendar.zone
+    pin: dict[str, Any] = {"timeframe": timeframe, "warmup_bars": 0}
+    if not item.bars:
+        return HigherInput(timeframe, [], {**pin, "bar_count": 0})
+    warm = min(MAX_HIGHER_WARMUP, lookback * 3 + 5)
+    first = _local_date(item.bars[0].time, zone)
+    # A bar's end is the next one's start: one second earlier stays on its own day.
+    last = _local_date(item.bars[-1].end - 1, zone)
+    if timeframe in ("1d", "1w"):
+        days = math.ceil(warm * (7 if timeframe == "1w" else 1.6))
+        start = first - timedelta(days=days)
+        if timeframe == "1w":
+            start -= timedelta(days=start.weekday())  # that week's Monday
+            last += timedelta(days=6 - last.weekday())  # that week's Sunday
+        loaded = load_instrument(
+            get_bars,
+            item.instrument_id,
+            timeframe,
+            start,
+            last,
+            as_of_utc,
+            adjustment,
+            get_adjusted,
+        )
+    else:
+        run_sessions = len(_sessions(item.instrument_id, first, last))
+        if run_sessions > MAX_HIGHER_SESSIONS:
+            raise InvalidBarsQueryError(
+                f"a {timeframe} rule operand needs a run of at most {MAX_HIGHER_SESSIONS} sessions"
+            )
+        minutes = timeframe_minutes(timeframe) or 60
+        wanted = math.ceil(warm / math.ceil(390 / minutes)) + 1
+        wanted = min(wanted, MAX_HIGHER_SESSIONS - run_sessions)
+        start = first
+        found = 0
+        day = first - timedelta(days=1)
+        # Calendar days back: sessions are at most about five of every seven days.
+        for _ in range(wanted * 2 + 14):
+            if found >= wanted:
+                break
+            try:
+                window = calendar.window_for_date(day)
+            except CalendarError:
+                break  # before the calendar's range: warm up on what there is
+            if window is not None:
+                found += 1
+                start = day
+            day -= timedelta(days=1)
+        loaded = load_instrument(
+            get_bars,
+            item.instrument_id,
+            timeframe,
+            start,
+            last,
+            as_of_utc,
+            "raw",
+            None,
+            max_sessions=MAX_HIGHER_SESSIONS,
+        )
+    source = loaded.pin
+    run_start = item.bars[0].time
+    pin.update(
+        {
+            "requested_start_utc": source["requested_start_utc"],
+            "requested_end_utc": source["requested_end_utc"],
+            "source_ids": source["source_ids"],
+            "feed_scopes": source["feed_scopes"],
+            "adjustments": source["adjustments"],
+            "dataset_revisions": source["dataset_revisions"],
+            "bar_count": source["bar_count"],
+            "missing_interval_count": source["missing_interval_count"],
+            "non_final_bar_count": source["non_final_bar_count"],
+            "bars_sha256": source["bars_sha256"],
+            "warmup_bars": sum(1 for bar in loaded.bars if bar.final and bar.end <= run_start),
+        }
+    )
+    return HigherInput(timeframe, loaded.bars, pin)
