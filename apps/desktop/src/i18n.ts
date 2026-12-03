@@ -631,6 +631,10 @@ const en = {
   "bt.indicator": "{side} indicator",
   "bt.output": "{side} output",
   "bt.source": "{side} source",
+  "bt.operandTimeframe": "{side} timeframe",
+  "bt.timeframeRun": "Run's timeframe",
+  "bt.timeframeHint":
+    "Computed on larger bars, which must be larger than the run's timeframe. A bar sees a larger bar only once it has closed and been published.",
   "bt.priceField": "{side} price",
   "bt.valueInput": "{side} value",
   "bt.kind.indicator": "Indicator",
@@ -2945,6 +2949,10 @@ const ko: Record<MessageKey, string> = {
   "bt.indicator": "{side} 지표",
   "bt.output": "{side} 출력",
   "bt.source": "{side} 소스",
+  "bt.operandTimeframe": "{side} 시간대",
+  "bt.timeframeRun": "실행 시간대와 같음",
+  "bt.timeframeHint":
+    "더 큰 봉으로 계산합니다. 실행 시간대보다 커야 하고, 각 봉은 마감·발행된 큰 봉만 봅니다.",
   "bt.priceField": "{side} 가격",
   "bt.valueInput": "{side} 값",
   "bt.kind.indicator": "지표",

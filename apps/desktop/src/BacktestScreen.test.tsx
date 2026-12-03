@@ -267,6 +267,24 @@ describe("backtest screen", () => {
     );
   });
 
+  it("saves a larger timeframe and leaves the run's own out", async () => {
+    const api = fakeApi();
+    renderScreen(api);
+    fireEvent.change(
+      screen.getAllByLabelText("Condition 1 right timeframe")[0],
+      { target: { value: "1w" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save and run" }));
+    await waitFor(() => expect(api.saveStrategy).toHaveBeenCalled());
+    const [, definition] = vi.mocked(api.saveStrategy).mock.calls[0];
+    const entry = definition.entry as {
+      left: object;
+      right: { timeframe?: string };
+    };
+    expect(entry.right.timeframe).toBe("1w");
+    expect(entry.left).not.toHaveProperty("timeframe");
+  });
+
   it("refuses to mix currencies in one run", () => {
     renderScreen(fakeApi());
     fireEvent.click(screen.getByLabelText("005930"));

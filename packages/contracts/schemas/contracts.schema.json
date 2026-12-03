@@ -5933,6 +5933,71 @@
                 "minimum": 1,
                 "maximum": 5000,
                 "description": "Bar-count mode: the number of bars asked for; bar_count is how many were found."
+              },
+              "higher_timeframes": {
+                "type": "array",
+                "description": "Larger-timeframe bars that rule operands were computed on (ADR 0039 amendment B3), pinned like the run's own bars.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["timeframe", "warmup_bars", "bar_count"],
+                  "properties": {
+                    "timeframe": {
+                      "enum": ["15m", "30m", "60m", "120m", "240m", "1d", "1w"]
+                    },
+                    "warmup_bars": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Final larger bars that closed before the run's first bar, used only to warm the indicators up."
+                    },
+                    "requested_start_utc": {
+                      "$ref": "#/$defs/UtcTimestamp"
+                    },
+                    "requested_end_utc": {
+                      "$ref": "#/$defs/UtcTimestamp"
+                    },
+                    "source_ids": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/Identifier"
+                      }
+                    },
+                    "feed_scopes": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/Identifier"
+                      }
+                    },
+                    "adjustments": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/Identifier"
+                      }
+                    },
+                    "dataset_revisions": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/Identifier"
+                      }
+                    },
+                    "bar_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "missing_interval_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "non_final_bar_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "bars_sha256": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    }
+                  }
+                }
               }
             }
           }

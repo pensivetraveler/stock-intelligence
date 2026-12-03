@@ -28,6 +28,25 @@ from services.custom_indicators.runner import IndicatorError, clean_params
 
 COMPARISONS = ("cross_above", "cross_below", "gt", "gte", "lt", "lte")
 PRICES = ("open", "high", "low", "close", "volume")
+#: Larger timeframes an indicator operand may be computed on (ADR 0027, 0034, 0039).
+HIGHER_TIMEFRAMES = ("15m", "30m", "60m", "120m", "240m", "1d", "1w")
+
+
+def timeframe_rank(timeframe: str) -> int:
+    """Minutes in a timeframe, for ordering: 1d and 1w count as a day and a week."""
+    if timeframe == "1d":
+        return 24 * 60
+    if timeframe == "1w":
+        return 7 * 24 * 60
+    match = re.fullmatch(r"(\d+)m", timeframe)
+    return int(match.group(1)) if match else 0
+
+
+def higher_choices(run_timeframe: str) -> tuple[str, ...]:
+    """Larger timeframes a run on `run_timeframe` can use, like the chart's choices."""
+    return tuple(t for t in HIGHER_TIMEFRAMES if timeframe_rank(t) > timeframe_rank(run_timeframe))
+
+
 SIZING_MODES = ("percent_equity", "fixed_cash", "fixed_shares")
 # Only with a setup (ADR 0061): shares so that a stop at the setup's stop loses this % of equity.
 SETUP_SIZING_MODES = (*SIZING_MODES, "risk_pct")
@@ -153,7 +172,7 @@ def _current_operand(value: object, custom: CustomLookup | None = None) -> dict[
         output = value.get("output", spec.outputs[0])
         if output not in spec.outputs:
             raise StrategyError(f"{indicator_id} has no output {output!r}")
-        extra = set(value) - {"indicator", "params", "output", "source"}
+        extra = set(value) - {"indicator", "params", "output", "source", "timeframe"}
         if extra:
             raise StrategyError(f"unexpected operand fields: {', '.join(sorted(extra))}")
         # The chart's "Source" (ADR 0039); the close when absent, so older definitions
@@ -177,6 +196,12 @@ def _current_operand(value: object, custom: CustomLookup | None = None) -> dict[
         operand: dict[str, Any] = {"indicator": indicator_id, "params": clean, "output": output}
         if source != "close":
             operand["source"] = source
+        # A larger timeframe (ADR 0039 amendment B3); absent: the run's own bars. Whether
+        # it is larger than the run's is checked when a run starts.
+        if "timeframe" in value:
+            if value["timeframe"] not in HIGHER_TIMEFRAMES:
+                raise StrategyError(f"timeframe must be one of {', '.join(HIGHER_TIMEFRAMES)}")
+            operand["timeframe"] = value["timeframe"]
         return operand
     if set(value) == {"price"}:
         if value["price"] not in PRICES:
@@ -469,6 +494,30 @@ def validate_definition(definition: object, custom: CustomLookup | None = None) 
     return clean
 
 
+@dataclass(frozen=True)
+class HigherBars:
+    """One larger timeframe's final bars for a rule (B3), and for each of the run's bars
+    the index of the latest larger bar published by that bar's end (-1: none yet)."""
+
+    bars: Sequence[Bar]
+    visible: Sequence[int]
+
+
+def visible_index(published: Sequence[int], ends: Sequence[int]) -> list[int]:
+    """For each run bar end, the last larger bar whose publication time is no later.
+
+    `published` is each larger bar's `max(interval end, available_at)` in epoch seconds,
+    oldest first; `ends` the run bars' interval ends. The same rule as the chart's
+    `alignToChart` (ADR 0027): a value steps forward only once its bar is published."""
+    out: list[int] = []
+    j = -1
+    for end in ends:
+        while j + 1 < len(published) and published[j + 1] <= end:
+            j += 1
+        out.append(j)
+    return out
+
+
 @dataclass
 class RuleEvaluator:
     """Evaluates a rules definition over one instrument's bars, one index at a time.
@@ -486,6 +535,8 @@ class RuleEvaluator:
     _cache: dict[str, Series] = field(default_factory=dict)
     # The setup's base bar (ADR 0061), read by `{"base": ...}` operands; None: no value.
     base_index: int | None = None
+    # Larger-timeframe bars by timeframe, for operands with a `timeframe` (B3).
+    higher: dict[str, HigherBars] = field(default_factory=dict)
 
     def _series(self, operand: dict[str, Any]) -> Series | None:
         if "indicator" not in operand:
@@ -496,14 +547,23 @@ class RuleEvaluator:
         if parse_custom(operand["indicator"]) is not None:
             raise StrategyError(f"{operand['indicator']} was not computed for this run")
         if key not in self._cache:
+            timeframe = operand.get("timeframe")
+            higher = None if timeframe is None else self.higher.get(timeframe)
+            if timeframe is not None and higher is None:
+                raise StrategyError(f"{timeframe} bars were not loaded for this run")
             outputs = compute(
                 operand["indicator"],
-                self.bars,
+                self.bars if higher is None else higher.bars,
                 operand["params"],
                 self.time_zone,
                 operand.get("source", "close"),
             )
-            self._cache[key] = outputs[operand["output"]]
+            series = outputs[operand["output"]]
+            if higher is not None:
+                # Computed on the larger bars, read on the run's: a run bar sees the
+                # latest larger bar published by its own end, never a forming one.
+                series = [series[j] if j >= 0 else None for j in higher.visible]
+            self._cache[key] = series
         return self._cache[key]
 
     def _value(self, operand: dict[str, Any], i: int) -> float | None:

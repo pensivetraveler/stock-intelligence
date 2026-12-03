@@ -7,6 +7,7 @@ is killed). A failure is stored with its reason; nothing is retried silently.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 import threading
@@ -22,6 +23,7 @@ from services.backtest.data import (
     MAX_BAR_COUNT,
     GetAdjusted,
     GetBars,
+    load_higher,
     load_instrument,
 )
 from services.backtest.engine import (
@@ -31,11 +33,12 @@ from services.backtest.engine import (
     PythonSignals,
     RuleSignals,
     SignalSource,
+    higher_lookbacks,
 )
 from services.backtest.sandbox import SandboxError, StrategyProcess
 from services.backtest.store import BacktestStore
 from services.backtest.strategy import StrategyError, uses_time_conditions
-from services.backtest.walkforward import WalkForward, WalkForwardError, clean_spec
+from services.backtest.walkforward import WalkForward, WalkForwardError, clean_spec, variants
 from services.custom_indicators.store import CustomIndicatorStore
 from services.market_data.instruments import market_of
 from services.market_data.provider import MarketDataError
@@ -264,6 +267,17 @@ class BacktestRunner:
         definition = strategy["definition"]
         get_bars = self._get_bars()
         as_of = config["as_of_utc"]
+        as_of_time = None if as_of is None else datetime.fromisoformat(as_of.replace("Z", "+00:00"))
+        # Larger-timeframe rule operands (B3): warm up for the longest setting any
+        # walk-forward variant uses.
+        candidates = [definition]
+        if config.get("walk_forward") is not None:
+            spec = config["walk_forward"]
+            with contextlib.suppress(WalkForwardError):  # the walk-forward reports it
+                candidates += [
+                    item for _, item in variants(definition, spec, self.custom_indicator)
+                ]
+        higher = higher_lookbacks(candidates)
         inputs = []
         for instrument_id in config["instrument_ids"]:
             if self._cancelled(run_id):
@@ -275,13 +289,28 @@ class BacktestRunner:
                     config["timeframe"],
                     date.fromisoformat(config["start_date"]),
                     date.fromisoformat(config["end_date"]),
-                    None if as_of is None else datetime.fromisoformat(as_of.replace("Z", "+00:00")),
+                    as_of_time,
                     # Runs stored before adjusted prices existed used raw prices.
                     config.get("adjustment", "raw"),
                     self._get_adjusted(),
                     config.get("bar_count"),
                 )
             )
+            item = inputs[-1]
+            for timeframe, lookback in sorted(higher.items()):
+                if self._cancelled(run_id):
+                    raise Cancelled
+                loaded = load_higher(
+                    get_bars,
+                    item,
+                    timeframe,
+                    lookback,
+                    as_of_time,
+                    config.get("adjustment", "raw"),
+                    self._get_adjusted(),
+                )
+                item.higher[timeframe] = loaded
+                item.pin.setdefault("higher_timeframes", []).append(loaded.pin)
         engine_config = EngineConfig(
             Decimal(config["initial_capital"]),
             config["currency"],

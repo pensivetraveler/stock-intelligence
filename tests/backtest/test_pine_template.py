@@ -121,3 +121,28 @@ def test_an_indicator_source_replaces_the_close_in_pine() -> None:
     assert "ta.rsi(hl2, 14)" in result["source"]
     assert "ta.sma(ohlc4, 20)" in result["source"]
     assert "ta.stdev(ohlc4, 20)" in result["source"]
+
+
+def test_a_larger_timeframe_operand_reads_request_security() -> None:
+    definition = validate_definition(
+        {
+            "type": "rules",
+            "entry": {"all": [
+                {"op": "gt", "left": {"price": "close"},
+                 "right": {"indicator": "sma", "params": {"length": 20}, "timeframe": "1w"}},
+                {"op": "gt", "left": {"price": "close"},
+                 "right": {"indicator": "ema", "source": "hl2", "timeframe": "60m"}},
+                {"op": "gt", "left": {"indicator": "dmi", "output": "adx", "timeframe": "1d"},
+                 "right": {"value": 25}},
+            ]},
+            "exit": None,
+            "sizing": {"mode": "fixed_shares", "value": "1"},
+        }
+    )  # fmt: skip
+    result = to_pine(definition, "x")
+    source = result["source"]
+    weekly = 'request.security(syminfo.tickerid, "W", ta.sma(close, 20), lookahead = '
+    assert weekly + "barmerge.lookahead_off)" in source
+    assert 'request.security(syminfo.tickerid, "60", ta.ema(hl2, ' in source
+    # DMI's outputs come from one tuple: not written on another timeframe.
+    assert result["unsupported"] == ["/entry/all/2/left: dmi on 1d has no Pine form here"]

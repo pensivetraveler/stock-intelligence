@@ -7,6 +7,7 @@ import {
   indicatorOperand,
   MARKET_ORDER,
   PRICES,
+  RULE_TIMEFRAMES,
   ruleIndicatorIds,
   SIZING_MODES,
   timeCondition,
@@ -15,9 +16,11 @@ import {
   type OrderDraft,
   type OrderKind,
   type RulesDraft,
+  type RuleTimeframe,
   type TrailingMode,
 } from "./backtest-model";
 import { useI18n, type MessageKey } from "./i18n";
+import { isCustomType } from "./custom-indicators";
 import { PRICE_SOURCES, type PriceSource } from "./indicators";
 
 function OperandEditor({
@@ -69,6 +72,27 @@ function OperandEditor({
               </option>
             ))}
           </select>
+          {isCustomType(operand.indicator) ? null : (
+            <select
+              aria-label={t("bt.operandTimeframe", { side: label })}
+              title={t("bt.timeframeHint")}
+              value={operand.timeframe ?? ""}
+              onChange={(event) => {
+                const value = event.target.value as RuleTimeframe | "";
+                const next = { ...operand };
+                if (value === "") delete next.timeframe;
+                else next.timeframe = value;
+                onChange(next);
+              }}
+            >
+              <option value="">{t("bt.timeframeRun")}</option>
+              {RULE_TIMEFRAMES.map((timeframe) => (
+                <option key={timeframe} value={timeframe}>
+                  {timeframe}
+                </option>
+              ))}
+            </select>
+          )}
           {backtestIndicator(operand.indicator).sourceInput ? (
             <select
               aria-label={t("bt.source", { side: label })}

@@ -256,6 +256,43 @@ describe("rule builder model", () => {
     ).not.toHaveProperty("source");
   });
 
+  it("keeps a larger timeframe through the form and drops an unknown one", () => {
+    const definition = {
+      type: "rules",
+      entry: {
+        op: "gt",
+        left: { price: "close" },
+        right: {
+          indicator: "sma",
+          params: { length: 20 },
+          output: "value",
+          timeframe: "1w",
+          offset: 1,
+        },
+      },
+      exit: null,
+      stop_loss_pct: null,
+      take_profit_pct: null,
+      sizing: { mode: "percent_equity", value: "20" },
+      max_positions: 5,
+    };
+    expect(rulesDefinition(rulesDraftOf(definition)!)).toEqual(definition);
+    const unknown = {
+      ...definition,
+      entry: {
+        ...definition.entry,
+        right: { ...definition.entry.right, timeframe: "3d" },
+      },
+    };
+    expect(
+      (rulesDefinition(rulesDraftOf(unknown)!).entry as { right: object })
+        .right,
+    ).not.toHaveProperty("timeframe");
+    expect(
+      (rulesDefinition(defaultRulesDraft()).entry as { left: object }).left,
+    ).not.toHaveProperty("timeframe");
+  });
+
   it("leaves the new fields out of a strategy that does not use them", () => {
     const definition = rulesDefinition(defaultRulesDraft());
     expect(definition).not.toHaveProperty("stop_loss_atr");
