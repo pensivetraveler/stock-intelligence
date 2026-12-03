@@ -3862,3 +3862,12 @@
 - **한 일:** `script_rules._unscaled`가 조건 칸의 `source`(hl2 등)를 지표 피연산자 `source`로 넣는다. 종가이거나 없으면 넣지 않아 기존 카드의 변환 결과는 그대로다. `SOURCE_INDICATORS` 밖 지표·가격 칸에 원천이 있거나 엔진에 없는 원천이면 옮기지 않고(`NotScriptable`) 이유를 남긴다. `base_timeframe` 동작은 바꾸지 않았다(B3 미승인).
 - **시험:** `tests/technique_cards/test_script_rules.py`에 2개(원천 반영·종가는 생략, 못 받는 원천 4가지). `tests/technique_cards`·`tests/backtest` 통과, ruff·mypy 통과.
 - **반영 안 함(결정 대기):** 구조화 카드 스키마(v2) 피연산자에 `source` 칸이 없어 추출기가 채우지 않는다. 지금은 칸에 `source`가 있어야만 쓰인다. 칸 추가는 엄격 스키마 변경(필수 칸·버전 v3·기존 카드 검증·추출 프롬프트·평가 세트·haiku 엄격 호출 확인)이라 사용자 결정 뒤에 한다.
+
+## 2026-12-04 급등 뒤 시세 유지 구간 지표(ADR 0057, mondash 351·530)
+
+- **요청:** 351(ADR 0060 "모의 무인 5거래일" 셈 시작)을 지표로 추산하라는 사용자 지시로 시작했다. 미니PC 모의 원장(승인·의도·무장 0건, 킬 스위치 시험 기록만)을 읽은 뒤, 사용자가 "5거래일 지표보다는 먼저" 급등 뒤 시세 유지 구간을 정의하라고 했다. 정의는 ADR 0057 "급등 뒤 시세 유지 구간".
+- **추가:** `services/screening/surge_hold.py`, `GET /v1/screening/surge-hold`, 계약 `surge_hold_windows`(fixture `surge-hold-windows.json`), 명령 `python -m services.screening.surge_hold`.
+- **시험:** `tests/screening/test_surge_hold.py` 6개(정규장 편입만 D0·갱신 목록·애매한 편입, 늦게 시작한 감시의 빈틈, 구간 종료·재편입, 끝난 날 편입은 새 D0, 봉 없음, API·계약). `./scripts/verify.sh` 결과는 PR에 적는다.
+- **실제 기록 1회:** 11-20~12-03 D0 339개(유지 261·끝남 49·봉 없음 29). 자세한 수치는 ADR 0057.
+- **351:** 5거래일 지표는 만들지 않았다. 모의 원장에 7단계 무장 기록이 없어 지금 셀 수 있는 날은 0일이다.
+- **배포:** 상주 API(8765)는 병합·재시작 전까지 이 엔드포인트가 없다(재시작은 SIW 운영 인프라 세션).

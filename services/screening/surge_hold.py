@@ -1,0 +1,557 @@
+"""How long a surge holds after a condition entry (일봉 시세 유지 구간, 2026-12-04 사용자 정의).
+
+The definition the user gave (ADR 0057 "급등 뒤 시세 유지 구간"):
+
+- **D0 (surge day):** a US session in which the realtime condition `SIW_당일급등주`
+  (ADR 0051) added the symbol during regular hours, 09:30-16:00 New York. Entries before the
+  open or after the close do not make a D0.
+- **Reference L:** the lower of the session-before-D0 low and the D0 low (daily bars).
+- **Hold window:** the sessions after D0 whose regular-session close is not below L. The
+  first session closing below L ends the window; there is no longest length.
+- **Re-entries:** an entry on a session inside a holding window continues it (D0 and L stay).
+  An entry after the window ended starts a new D0. An entry on the very session that closed
+  below L is after the window too (that session is not held), so it starts a new D0.
+- Sessions are counted from D0 on the exchange calendar: D+1, D+2, ...
+
+Only records and daily bars are read; nothing is stored. Daily bars are regular-session
+bars (`session: "regular"`, ADR 0041) and only final ones are judged.
+
+How a regular-hours entry is known from the record:
+
+- an `enter` event received in [regular open, regular close);
+- a symbol in a watch's opening list that the watch before did not hold, when the earliest
+  time it could have entered (as in `candidates.read_watched`) is already at or after the
+  regular open. When that earliest time is before the open and the list came after it, the
+  entry may have been pre-market or regular: it is reported as `ambiguous` and is not a D0.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from pathlib import Path
+from typing import Any, Literal
+
+from services.market_data.calendar import NEW_YORK, SEOUL, SessionWindow, UsEquityCalendar
+from services.market_data.provider import BarsQuery, BarsResult
+from services.screening.candidates import GAP_SECONDS
+from services.screening.record_copies import (
+    WATCH_RENEW_SECONDS,
+    choose_condition_record,
+)
+
+DEFINITION_VERSION = "surge-hold-1"
+DEFINITION_RULE = "user-2026-12-04"
+#: Sessions a request may cover at most (entry dates).
+MAX_SESSIONS = 130
+GetBars = Callable[[BarsQuery], BarsResult]
+EntryHow = Literal["enter_event", "list_regular"]
+
+
+def _parse(text: str) -> datetime:
+    return datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
+def _utc(moment: datetime) -> str:
+    return moment.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _kst(moment: datetime) -> str:
+    return moment.astimezone(SEOUL).strftime("%Y-%m-%d %H:%M")
+
+
+@dataclass(frozen=True)
+class RegularEntry:
+    """A symbol the condition added in one session's regular hours."""
+
+    symbol: str
+    session_date: date
+    # The event time, or for a list entry the time the list was received.
+    seen_at_utc: datetime
+    how: EntryHow
+    # For a list entry: the earliest time it could have entered.
+    entered_after_utc: datetime | None = None
+
+
+@dataclass(frozen=True)
+class AmbiguousEntry:
+    """A list entry that may have entered before the open: not a D0."""
+
+    symbol: str
+    session_date: date
+    seen_at_utc: datetime
+    entered_after_utc: datetime
+
+
+@dataclass
+class SessionRecord:
+    """What the record holds for one session's regular hours."""
+
+    session_date: date
+    entries: list[RegularEntry] = field(default_factory=list)
+    ambiguous: list[AmbiguousEntry] = field(default_factory=list)
+    # Stretches of the regular session no watch covered (an entry there may be missing).
+    gaps: list[tuple[datetime, datetime, str]] = field(default_factory=list)
+    record: str | None = None  # "local:this_mac", "pulled:mini-pc" or None
+
+
+def _watches(
+    path: Path, condition_name: str, low: datetime, high: datetime
+) -> list[tuple[sqlite3.Row, list[sqlite3.Row]]]:
+    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    db.row_factory = sqlite3.Row
+    try:
+        watches = db.execute(
+            "SELECT watch_id, started_at_utc, ended_at_utc, end_reason FROM watches "
+            "WHERE condition_name = ? AND started_at_utc < ? "
+            "AND (ended_at_utc IS NULL OR ended_at_utc >= ?) ORDER BY watch_id",
+            (condition_name, _utc(high), _utc(low - timedelta(seconds=WATCH_RENEW_SECONDS))),
+        ).fetchall()
+        return [
+            (
+                watch,
+                db.execute(
+                    "SELECT received_at_utc, kind, symbol FROM watch_events "
+                    "WHERE watch_id = ? AND received_at_utc < ? ORDER BY event_id",
+                    (watch["watch_id"], _utc(high)),
+                ).fetchall(),
+            )
+            for watch in watches
+        ]
+    except sqlite3.DatabaseError:
+        return []
+    finally:
+        db.close()
+
+
+def session_record(
+    data_dir: Path, window: SessionWindow, condition_name: str, now: datetime
+) -> SessionRecord:
+    """The regular-hours entries of one session, from the one record file that holds it."""
+    found = SessionRecord(window.session_date)
+    open_, close = window.regular_open_utc, window.regular_close_utc
+    choice = choose_condition_record(data_dir, window.pre_open_utc, close, condition_name)
+    if choice.file is None:
+        found.gaps.append((open_, min(close, now), "no_record"))
+        return found
+    found.record = f"{choice.file.origin}:{choice.file.device}"
+    high = choice.cut(min(close, now))
+    low = window.pre_open_utc
+    members: set[str] | None = None  # the previous watch's list at its end
+    covered_until = low
+    previous: tuple[datetime, str | None] | None = None  # (started, end_reason)
+    for watch, rows in _watches(choice.file.path, condition_name, low, high):
+        started = _parse(str(watch["started_at_utc"]))
+        ended_text = watch["ended_at_utc"]
+        if ended_text is None:
+            last = max([started, *(_parse(str(row["received_at_utc"])) for row in rows)])
+            ended = max(last, started + timedelta(seconds=WATCH_RENEW_SECONDS))
+            ended = min(ended, high)
+            end_reason: str | None = None if ended >= high else "unclosed"
+        else:
+            ended, end_reason = min(_parse(str(ended_text)), high), watch["end_reason"]
+        if ended < low:
+            continue
+        after_gap = (started - covered_until).total_seconds() > GAP_SECONDS
+        broken = previous is not None and previous[1] != "renewed"
+        if after_gap and started > open_ and covered_until < close:
+            found.gaps.append((max(covered_until, open_), min(started, close), "between_watches"))
+        if previous is None or members is None:
+            entered_after, known = low, None
+        elif after_gap or broken:
+            entered_after, known = covered_until, None
+        else:
+            entered_after, known = max(previous[0], low), members
+        current: set[str] = set()
+        for row in rows:
+            moment = _parse(str(row["received_at_utc"]))
+            symbol = str(row["symbol"])
+            if row["kind"] == "leave":
+                current.discard(symbol)
+                continue
+            if row["kind"] == "enter":
+                current.add(symbol)
+                if open_ <= moment < close:
+                    found.entries.append(
+                        RegularEntry(symbol, window.session_date, moment, "enter_event")
+                    )
+                continue
+            # A watch's opening list.
+            current.add(symbol)
+            if known is not None and symbol in known:
+                continue  # held over from the watch before: not an entry
+            if moment < open_ or moment >= close:
+                continue
+            if entered_after >= open_:
+                found.entries.append(
+                    RegularEntry(symbol, window.session_date, moment, "list_regular", entered_after)
+                )
+            else:
+                found.ambiguous.append(
+                    AmbiguousEntry(symbol, window.session_date, moment, entered_after)
+                )
+        members = current
+        covered_until = max(covered_until, ended)
+        previous = (started, end_reason)
+    if (min(close, high) - max(covered_until, open_)).total_seconds() > GAP_SECONDS:
+        reason = "not_pulled" if high < min(close, now) else "not_recording"
+        found.gaps.append((max(covered_until, open_), min(close, now), reason))
+    elif high < min(close, now):
+        found.gaps.append((high, min(close, now), "not_pulled"))
+    return found
+
+
+# -- hold windows ----------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class DailyBar:
+    session_date: date
+    low: Decimal
+    close: Decimal
+
+
+@dataclass
+class HoldDay:
+    session_date: date
+    offset: int  # D+offset
+    close: Decimal | None  # None: no final daily bar for the session
+    held: bool | None  # None when the close is unknown
+
+
+@dataclass
+class HoldWindow:
+    symbol: str
+    d0: date
+    previous_session: date
+    reference_low: Decimal | None
+    low_previous: Decimal | None
+    low_d0: Decimal | None
+    status: Literal["holding", "ended", "no_bars"]
+    end_date: date | None = None  # the session that closed below L
+    held_days: int = 0  # sessions after D0 that closed at or above L
+    last_judged: date | None = None
+    reentries: list[date] = field(default_factory=list)
+    days: list[HoldDay] = field(default_factory=list)
+    note: str | None = None
+
+
+def daily_bars(result: BarsResult) -> dict[date, DailyBar]:
+    """Final regular-session daily bars by session date (others are left out)."""
+    found: dict[date, DailyBar] = {}
+    for bar in result.bars:
+        if not bar.get("is_final") or bar.get("session", "regular") != "regular":
+            continue
+        day = _parse(str(bar["interval_start_utc"])).astimezone(NEW_YORK).date()
+        found[day] = DailyBar(day, Decimal(str(bar["low"])), Decimal(str(bar["close"])))
+    return found
+
+
+def hold_windows(
+    symbol: str,
+    entry_dates: Iterable[date],
+    bars: Mapping[date, DailyBar],
+    sessions: list[date],
+) -> list[HoldWindow]:
+    """The hold windows of one symbol, in order.
+
+    `sessions` are the exchange sessions in order, from the session before the first entry
+    through the latest session that can be judged (its daily bar final or missing for good).
+    """
+    index = {day: position for position, day in enumerate(sessions)}
+    entries = sorted({day for day in entry_dates if day in index and index[day] > 0})
+    windows: list[HoldWindow] = []
+    current: HoldWindow | None = None
+    for day in entries:
+        if current is not None and current.status == "holding":
+            current.reentries.append(day)
+            continue
+        if current is not None and current.end_date is not None and day < current.end_date:
+            current.reentries.append(day)
+            continue
+        current = _window(symbol, day, bars, sessions, index)
+        windows.append(current)
+    return windows
+
+
+def _window(
+    symbol: str,
+    d0: date,
+    bars: Mapping[date, DailyBar],
+    sessions: list[date],
+    index: Mapping[date, int],
+) -> HoldWindow:
+    position = index[d0]
+    previous = sessions[position - 1]
+    before, first = bars.get(previous), bars.get(d0)
+    window = HoldWindow(
+        symbol,
+        d0,
+        previous,
+        None,
+        None if before is None else before.low,
+        None if first is None else first.low,
+        "no_bars",
+    )
+    if before is None or first is None:
+        window.note = "no final daily bar for " + (
+            "the session before D0" if before is None else "D0"
+        )
+        window.last_judged = d0
+        return window
+    reference = min(before.low, first.low)
+    window.reference_low, window.status, window.last_judged = reference, "holding", d0
+    for offset, day in enumerate(sessions[position + 1 :], start=1):
+        bar = bars.get(day)
+        if bar is None:
+            window.days.append(HoldDay(day, offset, None, None))
+            continue
+        held = bar.close >= reference
+        window.days.append(HoldDay(day, offset, bar.close, held))
+        window.last_judged = day
+        if not held:
+            window.status, window.end_date = "ended", day
+            break
+        window.held_days += 1
+    return window
+
+
+# -- the whole report ------------------------------------------------------------------
+
+
+def _text(value: Decimal | None) -> str | None:
+    return None if value is None else format(value.normalize(), "f")
+
+
+def _sessions_between(calendar: UsEquityCalendar, first: date, last: date) -> list[date]:
+    days, day = [], first
+    while day <= last:
+        if calendar.window_for_date(day) is not None:
+            days.append(day)
+        day += timedelta(days=1)
+    return days
+
+
+def _previous_session(calendar: UsEquityCalendar, day: date) -> date:
+    probe = day - timedelta(days=1)
+    for _ in range(14):
+        if calendar.window_for_date(probe) is not None:
+            return probe
+        probe -= timedelta(days=1)
+    raise ValueError(f"no session found before {day.isoformat()}")
+
+
+def surge_hold_report(
+    data_dir: Path,
+    calendar: UsEquityCalendar,
+    from_date: date,
+    to_date: date,
+    condition_name: str,
+    instrument_for: Callable[[str], str | None],
+    get_bars: GetBars,
+    now: datetime,
+) -> dict[str, Any]:
+    """D0s from the entries of sessions `from_date`..`to_date`, and each hold window up to
+    the latest final daily bar.
+    """
+    today = now.astimezone(NEW_YORK).date()
+    to_date = min(to_date, today)
+    entry_sessions = _sessions_between(calendar, from_date, to_date)
+    if len(entry_sessions) > MAX_SESSIONS:
+        raise ValueError(f"at most {MAX_SESSIONS} sessions per request")
+    records: list[SessionRecord] = []
+    for day in entry_sessions:
+        window = calendar.window_for_date(day)
+        assert window is not None
+        if window.regular_open_utc > now:
+            continue
+        records.append(session_record(data_dir, window, condition_name, now))
+    by_symbol: dict[str, list[RegularEntry]] = {}
+    for record in records:
+        for entry in record.entries:
+            by_symbol.setdefault(entry.symbol, []).append(entry)
+    # Sessions to judge: up to the latest one whose regular session has closed.
+    last_session = today
+    while True:
+        window = calendar.window_for_date(last_session)
+        if window is not None and window.regular_close_utc <= now:
+            break
+        last_session -= timedelta(days=1)
+    windows: list[dict[str, Any]] = []
+    unknown_symbols: list[str] = []
+    failures: list[dict[str, str]] = []
+    for symbol in sorted(by_symbol):
+        entries = by_symbol[symbol]
+        dates = sorted({entry.session_date for entry in entries})
+        instrument_id = instrument_for(symbol)
+        if instrument_id is None:
+            unknown_symbols.append(symbol)
+            continue
+        start = _previous_session(calendar, dates[0])
+        sessions = _sessions_between(calendar, start, max(last_session, dates[-1]))
+        first_window = calendar.window_for_date(start)
+        assert first_window is not None
+        try:
+            result = get_bars(BarsQuery(instrument_id, "1d", first_window.pre_open_utc, now))
+        except Exception as exc:  # a provider error leaves this symbol out, said why
+            failures.append({"symbol": symbol, "error": type(exc).__name__, "message": str(exc)})
+            continue
+        bars = {day: bar for day, bar in daily_bars(result).items() if day <= last_session}
+        # An entry in today's open session has no final D0 bar yet: `no_bars` for now.
+        for found in hold_windows(symbol, dates, bars, sessions):
+            found.days = [day for day in found.days if day.session_date <= last_session]
+            windows.append(_window_document(found, entries, instrument_id))
+    windows.sort(key=lambda item: (item["d0"], item["symbol"]))
+    return {
+        "kind": "surge_hold_windows",
+        "schema_version": "0.1",
+        "definition": {
+            "version": DEFINITION_VERSION,
+            "rule": DEFINITION_RULE,
+            "condition_name": condition_name,
+            "d0": "regular-hours entry (09:30-16:00 New York)",
+            "reference_low": "min(low of the session before D0, low of D0)",
+            "held": "regular-session close >= reference_low",
+            "calendar_id": calendar.calendar_id,
+            "calendar_version": calendar.calendar_version,
+        },
+        "from_date": from_date.isoformat(),
+        "to_date": to_date.isoformat(),
+        "judged_through": last_session.isoformat(),
+        "generated_at_utc": _utc(now),
+        "sessions": [_record_document(record) for record in records],
+        "windows": windows,
+        "summary": {
+            "d0_count": len(windows),
+            "holding": sum(1 for item in windows if item["status"] == "holding"),
+            "ended": sum(1 for item in windows if item["status"] == "ended"),
+            "no_bars": sum(1 for item in windows if item["status"] == "no_bars"),
+        },
+        "unknown_symbols": unknown_symbols,
+        "bar_failures": failures,
+    }
+
+
+def _record_document(record: SessionRecord) -> dict[str, Any]:
+    return {
+        "session_date": record.session_date.isoformat(),
+        "record": record.record,
+        "regular_entries": len({entry.symbol for entry in record.entries}),
+        "ambiguous": [
+            {
+                "symbol": item.symbol,
+                "seen_at_utc": _utc(item.seen_at_utc),
+                "entered_after_utc": _utc(item.entered_after_utc),
+            }
+            for item in record.ambiguous
+        ],
+        "gaps": [
+            {"from_utc": _utc(start), "to_utc": _utc(end), "reason": reason}
+            for start, end, reason in record.gaps
+        ],
+    }
+
+
+def _window_document(
+    window: HoldWindow, entries: list[RegularEntry], instrument_id: str
+) -> dict[str, Any]:
+    first = min(
+        (entry for entry in entries if entry.session_date == window.d0),
+        key=lambda entry: entry.seen_at_utc,
+    )
+    current_offset = len(window.days)
+    return {
+        "symbol": window.symbol,
+        "instrument_id": instrument_id,
+        "d0": window.d0.isoformat(),
+        "first_entry_utc": _utc(first.seen_at_utc),
+        "first_entry_kst": _kst(first.seen_at_utc),
+        "first_entry_how": first.how,
+        "previous_session": window.previous_session.isoformat(),
+        "low_previous": _text(window.low_previous),
+        "low_d0": _text(window.low_d0),
+        "reference_low": _text(window.reference_low),
+        "status": window.status,
+        "end_date": None if window.end_date is None else window.end_date.isoformat(),
+        "held_days": window.held_days,
+        "current_offset": current_offset if window.status == "holding" else None,
+        "reentries": [day.isoformat() for day in window.reentries],
+        "days": [
+            {
+                "session_date": day.session_date.isoformat(),
+                "offset": day.offset,
+                "close": _text(day.close),
+                "held": day.held,
+            }
+            for day in window.days
+        ],
+        "note": window.note,
+    }
+
+
+# -- command line ----------------------------------------------------------------------
+
+
+def format_table(document: Mapping[str, Any]) -> str:
+    """One line per window, for reading in a terminal."""
+    lines = [
+        f"D0 {document['from_date']}..{document['to_date']}, judged through "
+        f"{document['judged_through']} ({document['definition']['version']})",
+        "D0          symbol   L            status   held  D+now  end         reentries",
+    ]
+    for item in document["windows"]:
+        lines.append(
+            f"{item['d0']}  {item['symbol']:<7}  {item['reference_low'] or '-':<11}  "
+            f"{item['status']:<7}  {item['held_days']:>4}  "
+            f"{'' if item['current_offset'] is None else item['current_offset']:>5}  "
+            f"{item['end_date'] or '':<10}  {','.join(item['reentries'])}"
+        )
+    summary = document["summary"]
+    lines.append(
+        f"D0 {summary['d0_count']}: holding {summary['holding']}, ended {summary['ended']}, "
+        f"no bars {summary['no_bars']}; unknown symbols {len(document['unknown_symbols'])}, "
+        f"bar failures {len(document['bar_failures'])}"
+    )
+    for record in document["sessions"]:
+        if record["gaps"] or record["ambiguous"]:
+            lines.append(
+                f"  {record['session_date']}: gaps {len(record['gaps'])}, "
+                f"ambiguous entries {len(record['ambiguous'])} (not a D0)"
+            )
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """`python -m services.screening.surge_hold [--from D] [--to D] [--json]`.
+
+    Reads `GET /v1/screening/surge-hold` of the resident API (read only; no order).
+    """
+    import argparse
+    import json
+    import urllib.parse
+    import urllib.request
+
+    parser = argparse.ArgumentParser(prog="python -m services.screening.surge_hold")
+    parser.add_argument("--api", default="http://127.0.0.1:8765")
+    parser.add_argument("--from", dest="from_date", type=date.fromisoformat)
+    parser.add_argument("--to", dest="to_date", type=date.fromisoformat)
+    parser.add_argument("--json", action="store_true", help="print the whole document")
+    args = parser.parse_args(argv)
+    query = {
+        key: value.isoformat()
+        for key, value in (("from_date", args.from_date), ("to_date", args.to_date))
+        if value is not None
+    }
+    url = f"{args.api.rstrip('/')}/v1/screening/surge-hold?{urllib.parse.urlencode(query)}"
+    with urllib.request.urlopen(url, timeout=600) as response:  # noqa: S310 - local API
+        document = json.loads(response.read().decode("utf-8"))
+    text = json.dumps(document, ensure_ascii=False, indent=2) if args.json else None
+    print(text or format_table(document))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
