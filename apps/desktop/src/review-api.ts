@@ -1,4 +1,7 @@
 import type {
+  BacktestStrategy,
+  RuleCandidateProvenance,
+  RuleCandidatesResponse,
   ReviewAccountCapitalList,
   ReviewAnnotation,
   ReviewAssignmentResult,
@@ -74,6 +77,20 @@ export interface PeriodRequest {
   strategyId?: string;
 }
 
+/** One ledger's trades to infer rule candidates from (ADR 0064 §4). */
+export interface RuleCandidatesRequest {
+  ledger: ReviewLedger;
+  accountRef?: string;
+  fromDate?: string;
+  toDate?: string;
+  instrumentIds?: string[];
+}
+
+export interface RuleCandidateSaved {
+  strategy: BacktestStrategy;
+  provenance: RuleCandidateProvenance;
+}
+
 export interface AnnotationRequest {
   note: string;
   tags: string[];
@@ -146,6 +163,14 @@ export interface ReviewApi {
   runChecks(fromDate: string, toDate: string): Promise<ReviewCheckStatus>;
   /** Computes and saves a period review (statistics only; no Claude). */
   makePeriodReview(request: PeriodRequest): Promise<ReviewPeriod>;
+  /** Rule candidates from one ledger's trades; a script, no LLM (ADR 0064 §4). */
+  ruleCandidates(
+    request: RuleCandidatesRequest,
+  ): Promise<RuleCandidatesResponse>;
+  /** Recomputes and saves one candidate as a strategy (refused below 30 entries). */
+  saveRuleCandidate(
+    request: RuleCandidatesRequest & { candidateIndex: number; name: string },
+  ): Promise<RuleCandidateSaved>;
   periodReviews(): Promise<ReviewPeriodList>;
   periodReview(reviewId: string): Promise<ReviewPeriod>;
   /** Exactly what a commentary request would send; nothing is sent. */
@@ -398,6 +423,20 @@ export function createReviewApi(
         },
       );
     },
+    ruleCandidates(request) {
+      return callForKind<RuleCandidatesResponse>(
+        target,
+        "/v1/review/rule-candidates",
+        "rule_candidates_response",
+        { method: "POST", body: ruleBody(request) },
+      );
+    },
+    async saveRuleCandidate({ candidateIndex, name, ...request }) {
+      return (await callApi(target, "/v1/review/rule-candidates/save", {
+        method: "POST",
+        body: { ...ruleBody(request), candidate_index: candidateIndex, name },
+      })) as RuleCandidateSaved;
+    },
     periodReviews() {
       return callForKind<ReviewPeriodList>(
         target,
@@ -479,4 +518,16 @@ export function manualGroupOf(trade: ReviewTrade): string | null {
   return trade.trade_id.startsWith(prefix)
     ? trade.trade_id.slice(prefix.length)
     : null;
+}
+
+function ruleBody(request: RuleCandidatesRequest): Record<string, unknown> {
+  return {
+    ledger: request.ledger,
+    ...(request.accountRef ? { account_ref: request.accountRef } : {}),
+    ...(request.fromDate ? { from_date: request.fromDate } : {}),
+    ...(request.toDate ? { to_date: request.toDate } : {}),
+    ...(request.instrumentIds?.length
+      ? { instrument_ids: request.instrumentIds }
+      : {}),
+  };
 }

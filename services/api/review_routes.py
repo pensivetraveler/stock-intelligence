@@ -25,6 +25,7 @@ from starlette.responses import Response
 from packages.contracts.validator import validate_document
 from services.agents.evidence import instrument_currency
 from services.api.journal_routes import ErrorResponse
+from services.api.rule_candidate_routes import SaveStrategy, register_rule_candidate_routes
 from services.backtest.data import GetBars
 from services.journal.store import JournalStore
 from services.market_data.provider import MarketDataError
@@ -285,8 +286,19 @@ def register_review_routes(
     convert: Callable[..., dict[str, Any]] = convert_principles,
     period_ask: Callable[..., dict[str, Any]] = ask_period_commentary,
     resolve_symbol: Callable[[str], str | None] = lambda _symbol: None,
+    save_strategy: Callable[[], SaveStrategy | None] = lambda: None,
 ) -> None:
     index = _TradeIndex()
+    register_rule_candidate_routes(
+        application,
+        journal=journal,
+        store=store,
+        trades_of=lambda ledgers, review: index.trades(ledgers, review)[0],
+        get_bars=get_bars,
+        save_strategy=save_strategy,
+        now=now,
+        error_response=error_response,
+    )
 
     def unavailable(request: Request) -> JSONResponse:
         return error_response(

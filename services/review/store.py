@@ -114,6 +114,13 @@ CREATE TABLE IF NOT EXISTS period_commentaries (
     document TEXT NOT NULL,
     PRIMARY KEY (review_id, position)
 );
+CREATE TABLE IF NOT EXISTS rule_candidate_provenance (
+    strategy_id TEXT NOT NULL,
+    strategy_version INTEGER NOT NULL,
+    saved_at_utc TEXT NOT NULL,
+    document TEXT NOT NULL,
+    PRIMARY KEY (strategy_id, strategy_version)
+);
 CREATE TABLE IF NOT EXISTS trade_annotations (
     trade_id TEXT NOT NULL,
     revision INTEGER NOT NULL,
@@ -609,6 +616,28 @@ class ReviewStore:
         return {trade_id: (basis, json.loads(document)) for trade_id, basis, document in rows}
 
     # --- period reviews (step 4a) ------------------------------------------------------
+
+    def save_rule_provenance(self, document: dict[str, Any]) -> None:
+        """Where a strategy saved from trade rule candidates came from (ADR 0064 §4)."""
+        with self._lock:
+            self._db.execute(
+                "INSERT OR REPLACE INTO rule_candidate_provenance VALUES (?, ?, ?, ?)",
+                (
+                    document["strategy_id"],
+                    document["strategy_version"],
+                    document["saved_at_utc"],
+                    json.dumps(document),
+                ),
+            )
+
+    def rule_provenance(self, strategy_id: str) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT document FROM rule_candidate_provenance WHERE strategy_id = ? "
+                "ORDER BY strategy_version",
+                (strategy_id,),
+            ).fetchall()
+        return [json.loads(row[0]) for row in rows]
 
     def save_period_review(self, document: dict[str, Any]) -> None:
         with self._lock:

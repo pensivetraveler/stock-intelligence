@@ -3894,3 +3894,11 @@
 - **코드:** `services/journal/xlsx_import.py`(표준 라이브러리 zip·XML, 크기 상한·DTD 거부), `services/api/journal_routes.py`(`file_format`·`sheet`·`header_row`), 계약 `import_preview_response`에 선택 필드 4개, `ImportPanel.tsx`(시트·머리글 행 선택). 한국어 매수·매도 낱말과 연도 먼저 날짜는 CSV에도 적용.
 - **검증:** `uv run pytest tests/journal`, 전체 pytest, `vitest`(ImportPanel·Workspace 가져오기), `tsc`, ruff·mypy. 실제 증권사 엑셀 파일로는 미검증(증권사별 프리셋은 실제 파일을 받은 뒤).
 - **남은 것:** 실제 키움·토스·메리츠 엑셀로 확인, 2단계(내 장부로 규칙 추론)는 착수 전 승인.
+
+## 2026-12-04 내 거래에서 규칙 후보 — ADR 0064 2단계
+
+- **한 일:** 매매 복기에 "내 거래에서 규칙"을 더했다. 한 장부·한 계좌의 거래에서 진입일을 모으고, 진입 전 확정 일봉으로 지표 8개를 계산한다. 같은 종목의 진입하지 않은 날과 비교해 스크립트가 규칙 후보(조건 3개 이하)를 만든다. LLM 없음.
+- **코드:** `services/review/rule_inference.py`, `services/api/rule_candidate_routes.py`(`POST /v1/review/rule-candidates`, `/save`), 계약 `rule_candidates_response`·`rule_candidate_provenance`, `review.sqlite3` 표 `rule_candidate_provenance`, 화면 `RuleCandidatesPanel.tsx`.
+- **지킨 규칙:** 전 거래일 종가까지만 사용(미래 누출 방지), 장부·계좌 섞기 거부, 30건 미만은 설명용·저장 거부, 20건 이상이면 앞 70%로 정하고 뒤 30%로 확인, 수치는 엔진 `RuleEvaluator`로 재계산.
+- **검증:** `tests/review/test_rule_inference.py`(거래량 급증 찾기, 진입일 당일 봉 미사용, 30건 미만, 워밍업 제외), `tests/review/test_rule_candidates_api.py`(저장·출처, 30건 미만 거부, 계좌 섞기 거부), `TradeReviewScreen.test.tsx`. 실제 토스·키움 장부로는 미실행(외부 시세 호출이 생겨 사용자 승인이 필요).
+- **좁힌 것(ADR §4 구현 메모):** 일봉만, 같은 종목 대조만, 청산은 익절·손절 중앙값. 분봉 스냅숏, 다른 종목 대조, 청산 조건은 다음.

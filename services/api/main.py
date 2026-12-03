@@ -1907,6 +1907,10 @@ def create_app(
         jobs = backtests.get()
         return None if jobs is None else jobs.store.strategies()
 
+    def strategy_saver() -> Callable[[str, dict[str, Any]], dict[str, Any]] | None:
+        jobs = backtests.get()
+        return None if jobs is None else jobs.save_strategy
+
     register_review_routes(
         application,
         journal=journal.get,
@@ -1921,6 +1925,7 @@ def create_app(
         convert=review_convert,
         period_ask=review_period_ask,
         resolve_symbol=resolve_us_symbol,
+        save_strategy=strategy_saver,
     )
     register_indicator_assistant_routes(
         application,
