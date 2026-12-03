@@ -22,6 +22,7 @@ import {
   walkForwardSpec,
   DEFAULT_WALK_FORWARD,
   backtestOutputs,
+  isDataIndicator,
 } from "./backtest-model";
 import { registerCustom } from "./custom-indicators";
 
@@ -157,10 +158,15 @@ describe("rule builder model", () => {
       type: v1.type.replace("@1", "@2"),
     };
     registerCustom([v1, v2]);
-    expect(ruleIndicatorIds()).toEqual([...BACKTEST_INDICATOR_IDS, v2.type]);
+    expect(ruleIndicatorIds()).toEqual([
+      ...BACKTEST_INDICATOR_IDS,
+      "surge_hold",
+      v2.type,
+    ]);
     // A rule still pinned to version 1 keeps it in its own list.
     expect(ruleIndicatorIds(v1.type)).toEqual([
       ...BACKTEST_INDICATOR_IDS,
+      "surge_hold",
       v2.type,
       v1.type,
     ]);
@@ -403,6 +409,26 @@ describe("indicators offered to backtests", () => {
       "adx",
       "plus",
       "minus",
+    ]);
+  });
+
+  it("offers 시세 유지선·피보나치 with its outputs and no params", () => {
+    expect(isDataIndicator("surge_hold")).toBe(true);
+    expect(isDataIndicator("sma")).toBe(false);
+    expect(indicatorOperand("surge_hold")).toEqual({
+      kind: "indicator",
+      indicator: "surge_hold",
+      params: {},
+      output: "hold",
+    });
+    expect(backtestOutputs("surge_hold").map((output) => output.key)).toEqual([
+      "hold",
+      "high",
+      "f236",
+      "f382",
+      "f500",
+      "f618",
+      "f786",
     ]);
   });
 });

@@ -3895,6 +3895,12 @@
 - **검증:** `uv run pytest tests/journal`, 전체 pytest, `vitest`(ImportPanel·Workspace 가져오기), `tsc`, ruff·mypy. 실제 증권사 엑셀 파일로는 미검증(증권사별 프리셋은 실제 파일을 받은 뒤).
 - **남은 것:** 실제 키움·토스·메리츠 엑셀로 확인, 2단계(내 장부로 규칙 추론)는 착수 전 승인.
 
+## 2026-12-04 시세 유지선·피보나치: 백테스트 규칙 피연산자(ADR 0057, mondash 535)
+
+- **추가:** `services/backtest/data_indicators.py`(`surge_hold`, 출력 7개, `data_indicators_used`). 규칙 검증 `_data_operand`(params·source·timeframe 없음). `InstrumentInput.data_levels`, `RuleSignals`가 세션 날짜로 시계열을 만들어 `custom_series`에 넣음(`mult`는 빼고 `offset`은 키에 둠). `BacktestRunner(data_levels=…)`: 일봉이 아니면 접수 거절, 로더 없으면 거절. 앱은 `surge_hold.backtest_levels`(첫날 120일 전부터, 기록 시작 2026-11-20, 실행과 같은 가격 조정)로 채움. 데스크톱 규칙 빌더 목록에 `surge_hold`(시간대 칸 숨김).
+- **시험:** `tests/backtest/test_data_indicator_rules.py` 5개(검증, 날짜별 값·offset·mult, 안 불렀을 때 오류, 접수 거절 두 가지, 기록에서 값 만들기), `backtest-model.test.ts` 1개 추가·1개 갱신. `./scripts/verify.sh` 결과는 PR에 적는다.
+- **확인 못 한 것:** 실제 기록으로 백테스트 실행(상주 API 재배포 뒤). 기록이 11-20부터라 지금은 약 2주 치만 값이 있다.
+
 ## 2026-12-04 내 거래에서 규칙 후보 — ADR 0064 2단계
 
 - **한 일:** 매매 복기에 "내 거래에서 규칙"을 더했다. 한 장부·한 계좌의 거래에서 진입일을 모으고, 진입 전 확정 일봉으로 지표 8개를 계산한다. 같은 종목의 진입하지 않은 날과 비교해 스크립트가 규칙 후보(조건 3개 이하)를 만든다. LLM 없음.

@@ -12,6 +12,7 @@ import type { Language } from "./i18n";
 import {
   INDICATOR_BY_ID,
   INDICATORS,
+  DATA_INDICATORS,
   PRICE_SOURCES,
   type IndicatorDefinition,
   type PriceSource,
@@ -22,6 +23,18 @@ import {
  * Python with a shared parity fixture (ADR 0021).
  */
 export const BACKTEST_INDICATOR_IDS = INDICATORS.map((item) => item.id);
+
+/**
+ * Operands whose values the API loads from outside the bars (services/backtest/
+ * data_indicators.py): 시세 유지선·피보나치 (ADR 0057), daily runs only.
+ */
+export const BACKTEST_DATA_INDICATOR_IDS = DATA_INDICATORS.map(
+  (item) => item.id,
+);
+
+export function isDataIndicator(id: string): boolean {
+  return BACKTEST_DATA_INDICATOR_IDS.includes(id);
+}
 
 /** Chart outputs a backtest must not read: they draw later values in the past. */
 const LOOKAHEAD_OUTPUTS: Record<string, string[]> = { ichimoku: ["lagging"] };
@@ -48,6 +61,7 @@ export function backtestIndicator(id: string): IndicatorDefinition {
 export function ruleIndicatorIds(current?: string): string[] {
   const ids: string[] = [
     ...BACKTEST_INDICATOR_IDS,
+    ...BACKTEST_DATA_INDICATOR_IDS,
     ...latestCustom().map((item) => item.type),
   ];
   if (current && !ids.includes(current) && INDICATOR_BY_ID.has(current)) {

@@ -23,8 +23,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from decimal import ROUND_DOWN, ROUND_HALF_EVEN, Decimal
 from typing import Any, Protocol
+from zoneinfo import ZoneInfo
 
 from services.backtest.data import EngineBar, InstrumentInput
+from services.backtest.data_indicators import DATA_INDICATORS
 from services.backtest.indicators import Series
 from services.backtest.protection import (
     AtrHistory,
@@ -214,6 +216,28 @@ def _custom_bars(bars: Sequence[EngineBar]) -> list[dict[str, Any]]:
     ]
 
 
+def _data_series(
+    rules: tuple[Any, ...], final: Sequence[EngineBar], item: InstrumentInput
+) -> dict[str, Series]:
+    """Data indicator operands (`data_indicators`) as series over the run's final bars:
+    each bar takes the values of its exchange-local session date; none outside windows."""
+    series: dict[str, Series] = {}
+    zone = ZoneInfo(item.time_zone)
+    dates = [datetime.fromtimestamp(bar.time, zone).date().isoformat() for bar in final]
+    for rule in rules:
+        for operand in _operands(rule):
+            indicator = operand.get("indicator")
+            if indicator not in DATA_INDICATORS:
+                continue
+            levels = item.data_levels.get(str(indicator))
+            if levels is None:
+                continue  # the evaluator says it was not loaded
+            # `_value` drops `mult` before reading the series; `offset` stays in the key.
+            key = canonical({name: v for name, v in operand.items() if name != "mult"})
+            series[key] = [(levels.get(day) or {}).get(str(operand["output"])) for day in dates]
+    return series
+
+
 class RuleSignals:
     """Rules over each instrument's final bars.
 
@@ -262,7 +286,10 @@ class RuleSignals:
                 definition,
                 _indicator_bars(final),
                 item.time_zone,
-                self._custom_series(operands, saved, final, item, process),
+                {
+                    **self._custom_series(operands, saved, final, item, process),
+                    **_data_series(rules, final, item),
+                },
                 higher=_higher_bars(timeframes, item, final),
             )
 

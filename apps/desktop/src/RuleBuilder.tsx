@@ -5,6 +5,7 @@ import {
   conditionKey,
   indicatorLabel,
   indicatorOperand,
+  isDataIndicator,
   MARKET_ORDER,
   PRICES,
   RULE_TIMEFRAMES,
@@ -72,7 +73,8 @@ function OperandEditor({
               </option>
             ))}
           </select>
-          {isCustomType(operand.indicator) ? null : (
+          {isCustomType(operand.indicator) ||
+          isDataIndicator(operand.indicator) ? null : (
             <select
               aria-label={t("bt.operandTimeframe", { side: label })}
               title={t("bt.timeframeHint")}
