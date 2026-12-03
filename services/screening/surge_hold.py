@@ -35,6 +35,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
 
+from services.backtest.data_indicators import SURGE_HOLD_RATIOS
 from services.market_data.calendar import NEW_YORK, SEOUL, SessionWindow, UsEquityCalendar
 from services.market_data.provider import BarsQuery, BarsResult
 from services.screening.candidates import GAP_SECONDS
@@ -441,11 +442,12 @@ def entry_records(
     to_date: date,
     condition_name: str,
     now: datetime,
+    max_sessions: int = MAX_SESSIONS,
 ) -> list[SessionRecord]:
     """The record of every session from `from_date` to `to_date` that has opened by `now`."""
     entry_sessions = _sessions_between(calendar, from_date, to_date)
-    if len(entry_sessions) > MAX_SESSIONS:
-        raise ValueError(f"at most {MAX_SESSIONS} sessions per request")
+    if len(entry_sessions) > max_sessions:
+        raise ValueError(f"at most {max_sessions} sessions per request")
     records: list[SessionRecord] = []
     for day in entry_sessions:
         window = calendar.window_for_date(day)
@@ -515,6 +517,63 @@ def surge_hold_series(
         ],
         "windows": windows,
     }
+
+
+#: Sessions before a backtest's first date whose entries are read, so a window opened
+#: before the run and still holding is not missed.
+BACKTEST_LEAD_DAYS = 120
+#: Sessions a backtest may read entries from (about ten years).
+BACKTEST_MAX_SESSIONS = 2600
+#: Where `SIW_당일급등주` regular-hours records begin (this Mac's record, ADR 0051).
+RECORDS_BEGIN = date(2026, 11, 20)
+
+
+def backtest_levels(
+    data_dir: Path,
+    calendar: UsEquityCalendar,
+    symbol: str,
+    instrument_id: str,
+    first: date,
+    last: date,
+    condition_name: str,
+    get_bars: GetBars,
+    now: datetime,
+    records_begin: date = RECORDS_BEGIN,
+) -> tuple[dict[str, dict[str, float]], list[str]]:
+    """시세 유지선·피보나치 values by session date and output key, for backtest operands
+    (`services.backtest.data_indicators`), and notes for the run's warnings."""
+    start = max(first - timedelta(days=BACKTEST_LEAD_DAYS), records_begin)
+    end = min(last, now.astimezone(NEW_YORK).date())
+    notes: list[str] = []
+    if first < records_begin:
+        notes.append(
+            f"surge_hold: condition records begin {records_begin.isoformat()}; "
+            "earlier sessions have no hold line"
+        )
+    if start > end:
+        return {}, notes
+    records = entry_records(
+        data_dir, calendar, start, end, condition_name, now, BACKTEST_MAX_SESSIONS
+    )
+    gaps = sum(len(record.gaps) for record in records)
+    if gaps:
+        notes.append(
+            f"surge_hold: {gaps} gap(s) in the condition record; entries there may be missing"
+        )
+    entries = [entry for record in records for entry in record.entries if entry.symbol == symbol]
+    if not entries:
+        return {}, notes
+    dates = sorted({entry.session_date for entry in entries})
+    found, bars = judge_symbol(
+        symbol, dates, instrument_id, calendar, get_bars, latest_closed_session(calendar, now), now
+    )
+    levels: dict[str, dict[str, float]] = {}
+    for window in found:
+        for level in window_levels(window, bars):
+            values = {SURGE_HOLD_RATIOS[ratio]: float(price) for ratio, price in level.fib}
+            values["hold"] = float(level.hold_line)
+            levels[level.session_date.isoformat()] = values
+    return levels, notes
 
 
 def surge_hold_report(

@@ -16,6 +16,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from services.backtest.data_indicators import DATA_INDICATORS
 from services.backtest.indicators import (
     INDICATORS,
     SOURCE_INDICATORS,
@@ -124,6 +125,21 @@ def _custom_operand(value: dict[str, Any], custom: CustomLookup | None) -> dict[
     return {"indicator": indicator, "params": dict(params), "output": output}
 
 
+def _data_operand(value: dict[str, Any]) -> dict[str, Any]:
+    """An operand read from outside the bars (`data_indicators`): no params or source."""
+    indicator = str(value["indicator"])
+    outputs = DATA_INDICATORS[indicator]
+    output = value.get("output", outputs[0])
+    if output not in outputs:
+        raise StrategyError(f"{indicator} has no output {output!r}")
+    extra = set(value) - {"indicator", "params", "output"}
+    if extra:
+        raise StrategyError(f"unexpected operand fields: {', '.join(sorted(extra))}")
+    if value.get("params", {}) != {}:
+        raise StrategyError(f"{indicator} takes no params")
+    return {"indicator": indicator, "params": {}, "output": output}
+
+
 def _operand(
     value: object, custom: CustomLookup | None = None, base_ok: bool = False
 ) -> dict[str, Any]:
@@ -161,6 +177,8 @@ def _current_operand(value: object, custom: CustomLookup | None = None) -> dict[
         raise StrategyError("an operand must be an indicator, a price or a value")
     if "indicator" in value and str(value.get("indicator")).startswith("py:"):
         return _custom_operand(value, custom)
+    if "indicator" in value and value.get("indicator") in DATA_INDICATORS:
+        return _data_operand(value)
     if "indicator" in value:
         indicator_id = value.get("indicator")
         spec = INDICATORS.get(str(indicator_id))
@@ -546,6 +564,8 @@ class RuleEvaluator:
             return self.custom_series[key]
         if parse_custom(operand["indicator"]) is not None:
             raise StrategyError(f"{operand['indicator']} was not computed for this run")
+        if operand["indicator"] in DATA_INDICATORS:
+            raise StrategyError(f"{operand['indicator']} was not loaded for this run")
         if key not in self._cache:
             timeframe = operand.get("timeframe")
             higher = None if timeframe is None else self.higher.get(timeframe)

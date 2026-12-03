@@ -26,6 +26,7 @@ from services.backtest.data import (
     load_higher,
     load_instrument,
 )
+from services.backtest.data_indicators import DATA_TIMEFRAME, data_indicators_used
 from services.backtest.engine import (
     Backtest,
     Cancelled,
@@ -160,6 +161,14 @@ def validate_config(request: dict[str, Any]) -> dict[str, Any]:
     return config
 
 
+#: (indicator, instrument ID, first date, last date, adjustment, as_of) -> values by session
+#: date and output, and notes for the run's warnings.
+DataLevelsLoader = Callable[
+    [str, str, date, date, str, datetime | None],
+    tuple[dict[str, dict[str, float]], list[str]],
+]
+
+
 class BacktestRunner:
     def __init__(
         self,
@@ -168,9 +177,12 @@ class BacktestRunner:
         process: Callable[..., StrategyProcess] = StrategyProcess,
         get_adjusted: Callable[[], GetAdjusted | None] = lambda: None,
         indicators: Callable[[], CustomIndicatorStore | None] = lambda: None,
+        data_levels: DataLevelsLoader | None = None,
     ) -> None:
         self.store = store
         self._indicators = indicators
+        # Data indicator values (`data_indicators`, e.g. 시세 유지선·피보나치) per instrument.
+        self._data_levels = data_levels
         self._get_bars = get_bars
         self._get_adjusted = get_adjusted
         self._process = process
@@ -205,6 +217,13 @@ class BacktestRunner:
             or uses_time_conditions(definition.get("exit"))
         ):
             raise RunConfigError("time conditions need intraday bars (a timeframe like 5m)")
+        used = data_indicators_used(definition) if definition.get("type") == "rules" else set()
+        if used and config["timeframe"] != DATA_TIMEFRAME:
+            raise RunConfigError(
+                f"{', '.join(sorted(used))} needs daily bars (timeframe {DATA_TIMEFRAME})"
+            )
+        if used and self._data_levels is None:
+            raise RunConfigError(f"{', '.join(sorted(used))} is not available (set SIW_DATA_DIR)")
         run = self.store.create_run(strategy, config)
         self._wake.set()
         return run
@@ -297,6 +316,24 @@ class BacktestRunner:
                 )
             )
             item = inputs[-1]
+            used = (
+                set().union(*(data_indicators_used(c) for c in candidates if c["type"] == "rules"))
+                if definition["type"] == "rules"
+                else set()
+            )
+            for indicator in sorted(used):
+                if self._data_levels is None:
+                    raise StrategyError(f"{indicator} is not available (set SIW_DATA_DIR)")
+                levels, notes = self._data_levels(
+                    indicator,
+                    instrument_id,
+                    date.fromisoformat(config["start_date"]),
+                    date.fromisoformat(config["end_date"]),
+                    config.get("adjustment", "raw"),
+                    as_of_time,
+                )
+                item.data_levels[indicator] = levels
+                item.warnings.extend(notes)
             for timeframe, lookback in sorted(higher.items()):
                 if self._cancelled(run_id):
                     raise Cancelled

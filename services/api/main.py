@@ -60,8 +60,10 @@ from services.api.strategy_research_routes import register_strategy_research_rou
 from services.api.technique_card_routes import register_technique_card_routes
 from services.assistant.conversion import call_convert_claude
 from services.assistant.indicator import call_indicator_claude
-from services.backtest.jobs import BacktestRunner
+from services.backtest.data_indicators import SURGE_HOLD
+from services.backtest.jobs import BacktestRunner, DataLevelsLoader
 from services.backtest.store import BacktestStore
+from services.backtest.strategy import StrategyError
 from services.credentials.catalog import adapter_settings
 from services.credentials.pool import PooledProvider
 from services.credentials.store import CredentialStore, KeyringSecretBackend, SecretStorageError
@@ -113,6 +115,7 @@ from services.market_data.meritz_session import session_for as meritz_session_fo
 from services.market_data.meritz_stream import MeritzRealtimeHub
 from services.market_data.provider import (
     BarsQuery,
+    BarsResult,
     InstrumentNotFoundError,
     InvalidBarsQueryError,
     MarketDataError,
@@ -181,6 +184,7 @@ from services.screening.market_cap import Shares, shares_from_stock_info
 from services.screening.news_service import NewsService
 from services.screening.news_service import service_url as news_url
 from services.screening.store import ScreeningStore
+from services.screening.surge_hold import backtest_levels
 from services.technique_cards.extract import Keys as TechniqueKeys
 from services.technique_cards.library import Library, LibraryConfig
 from services.technique_cards.service import TechniqueCards
@@ -547,11 +551,51 @@ class _LazyBacktests:
                             self._provider(), "get_adjusted_daily_bars", None
                         ),
                         indicators=self._indicators,
+                        data_levels=self._data_levels(Path(configured)),
                     )
             return self._runner
 
     def started(self) -> BacktestRunner | None:
         return self._runner
+
+    def _data_levels(self, data_dir: Path) -> DataLevelsLoader:
+        """시세 유지선·피보나치 for backtest operands (ADR 0057), from the condition record
+        and the run's own daily price adjustment."""
+        calendar = UsEquityCalendar("XNAS")
+
+        def load(
+            indicator: str,
+            instrument_id: str,
+            first: date,
+            last: date,
+            adjustment: str,
+            as_of: datetime | None,
+        ) -> tuple[dict[str, dict[str, float]], list[str]]:
+            if indicator != SURGE_HOLD:
+                raise StrategyError(f"unknown data indicator {indicator!r}")
+            parsed = parse_instrument(instrument_id)
+            if parsed is None or not instrument_id.startswith("us:"):
+                return {}, [f"{indicator}: only US listings have condition records"]
+            provider = self._provider()
+
+            def get_bars(query: BarsQuery) -> BarsResult:
+                if adjustment == "raw":
+                    return MarketBarsService(provider).get_bars(query)
+                return adjusted_bars(provider, query, adjustment)
+
+            return backtest_levels(
+                data_dir,
+                calendar,
+                instrument_id.split(":")[1].upper(),
+                instrument_id,
+                first,
+                last,
+                SCREENING_CONDITION_NAME,
+                get_bars,
+                as_of or self._clock(),
+            )
+
+        return load
 
 
 class _LazyScreening:
