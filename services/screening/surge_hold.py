@@ -5,7 +5,7 @@ The definition the user gave (ADR 0057 "급등 뒤 시세 유지 구간"):
 - **D0 (surge day):** a US session in which the realtime condition `SIW_당일급등주`
   (ADR 0051) added the symbol during regular hours, 09:30-16:00 New York. Entries before the
   open or after the close do not make a D0.
-- **Reference L:** the lower of the session-before-D0 low and the D0 low (daily bars).
+- **Hold line L (시세 유지선):** the lower of the session-before-D0 low and the D0 low (daily bars).
 - **Hold window:** the sessions after D0 whose regular-session close is not below L. The
   first session closing below L ends the window; there is no longest length.
 - **Re-entries:** an entry on a session inside a holding window continues it (D0 and L stay).
@@ -227,7 +227,7 @@ class HoldWindow:
     symbol: str
     d0: date
     previous_session: date
-    reference_low: Decimal | None
+    hold_line: Decimal | None
     low_previous: Decimal | None
     low_d0: Decimal | None
     status: Literal["holding", "ended", "no_bars"]
@@ -303,7 +303,7 @@ def _window(
         window.last_judged = d0
         return window
     reference = min(before.low, first.low)
-    window.reference_low, window.status, window.last_judged = reference, "holding", d0
+    window.hold_line, window.status, window.last_judged = reference, "holding", d0
     for offset, day in enumerate(sessions[position + 1 :], start=1):
         bar = bars.get(day)
         if bar is None:
@@ -395,7 +395,9 @@ def surge_hold_report(
         first_window = calendar.window_for_date(start)
         assert first_window is not None
         try:
-            result = get_bars(BarsQuery(instrument_id, "1d", first_window.pre_open_utc, now))
+            # Bars queries take whole seconds only (`validate_bars_query`).
+            end = now.replace(microsecond=0)
+            result = get_bars(BarsQuery(instrument_id, "1d", first_window.pre_open_utc, end))
         except Exception as exc:  # a provider error leaves this symbol out, said why
             failures.append({"symbol": symbol, "error": type(exc).__name__, "message": str(exc)})
             continue
@@ -413,8 +415,8 @@ def surge_hold_report(
             "rule": DEFINITION_RULE,
             "condition_name": condition_name,
             "d0": "regular-hours entry (09:30-16:00 New York)",
-            "reference_low": "min(low of the session before D0, low of D0)",
-            "held": "regular-session close >= reference_low",
+            "hold_line": "min(low of the session before D0, low of D0)",
+            "held": "regular-session close >= hold_line",
             "calendar_id": calendar.calendar_id,
             "calendar_version": calendar.calendar_version,
         },
@@ -473,7 +475,7 @@ def _window_document(
         "previous_session": window.previous_session.isoformat(),
         "low_previous": _text(window.low_previous),
         "low_d0": _text(window.low_d0),
-        "reference_low": _text(window.reference_low),
+        "hold_line": _text(window.hold_line),
         "status": window.status,
         "end_date": None if window.end_date is None else window.end_date.isoformat(),
         "held_days": window.held_days,
@@ -500,11 +502,11 @@ def format_table(document: Mapping[str, Any]) -> str:
     lines = [
         f"D0 {document['from_date']}..{document['to_date']}, judged through "
         f"{document['judged_through']} ({document['definition']['version']})",
-        "D0          symbol   L            status   held  D+now  end         reentries",
+        "D0          symbol   hold line    status   held  D+now  end         reentries",
     ]
     for item in document["windows"]:
         lines.append(
-            f"{item['d0']}  {item['symbol']:<7}  {item['reference_low'] or '-':<11}  "
+            f"{item['d0']}  {item['symbol']:<7}  {item['hold_line'] or '-':<11}  "
             f"{item['status']:<7}  {item['held_days']:>4}  "
             f"{'' if item['current_offset'] is None else item['current_offset']:>5}  "
             f"{item['end_date'] or '':<10}  {','.join(item['reentries'])}"
