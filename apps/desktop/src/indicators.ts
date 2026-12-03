@@ -26,6 +26,11 @@ import { mapGraphicsTimes, type PineGraphics } from "./pine-drawings";
 import type { PineOrigin } from "./pine-convert";
 import type { StrategyReport } from "./pine-strategy";
 import {
+  SURGE_HOLD_COLORS,
+  SURGE_HOLD_INDICATOR,
+  type SurgeHoldLevels,
+} from "./surge-hold";
+import {
   FORMULA_COLORS,
   formulaDefinition,
   formulaLookback,
@@ -232,6 +237,8 @@ export interface IndicatorContext {
   ends?: number[];
   /** Other timeframes and symbols for Pine's request.security, by request key. */
   requests?: Record<string, PineRequestData>;
+  /** 시세 유지선·피보나치 levels per session date, read from the API (surge-hold.ts). */
+  surgeHold?: SurgeHoldLevels;
 }
 
 const dayFormats = new Map<string, Intl.DateTimeFormat>();
@@ -1214,8 +1221,15 @@ function stochastic(bars: OhlcvBar[], source: Series, length: number): Series {
   });
 }
 
+/**
+ * Chart indicators whose values come from the API rather than from the chart's bars
+ * (the condition record, ADR 0057). Not in INDICATORS: the backtest engine's parity
+ * fixture and the rule builder cover bar-only indicators.
+ */
+export const DATA_INDICATORS: IndicatorDefinition[] = [SURGE_HOLD_INDICATOR];
+
 export const INDICATOR_BY_ID = new Map(
-  INDICATORS.map((item) => [item.id, item]),
+  [...INDICATORS, ...DATA_INDICATORS].map((item) => [item.id, item]),
 );
 
 /** One indicator placed on one chart, with its own settings. */
@@ -1883,7 +1897,9 @@ export function renderIndicators(
     }
     const pointColors = instance.timeframe
       ? undefined
-      : (PINE_COLORS.get(values) ?? FORMULA_COLORS.get(values));
+      : (PINE_COLORS.get(values) ??
+        FORMULA_COLORS.get(values) ??
+        SURGE_HOLD_COLORS.get(values));
     const lines = definition.outputs.map((output) => {
       const kind = output.kind ?? "line";
       const perBar = pointColors?.[output.key];

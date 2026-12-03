@@ -5,7 +5,7 @@ The definition the user gave (ADR 0057 "급등 뒤 시세 유지 구간"):
 - **D0 (surge day):** a US session in which the realtime condition `SIW_당일급등주`
   (ADR 0051) added the symbol during regular hours, 09:30-16:00 New York. Entries before the
   open or after the close do not make a D0.
-- **Reference L:** the lower of the session-before-D0 low and the D0 low (daily bars).
+- **Hold line L (시세 유지선):** the lower of the session-before-D0 low and the D0 low (daily bars).
 - **Hold window:** the sessions after D0 whose regular-session close is not below L. The
   first session closing below L ends the window; there is no longest length.
 - **Re-entries:** an entry on a session inside a holding window continues it (D0 and L stay).
@@ -212,6 +212,7 @@ class DailyBar:
     session_date: date
     low: Decimal
     close: Decimal
+    high: Decimal | None = None
 
 
 @dataclass
@@ -227,7 +228,7 @@ class HoldWindow:
     symbol: str
     d0: date
     previous_session: date
-    reference_low: Decimal | None
+    hold_line: Decimal | None
     low_previous: Decimal | None
     low_d0: Decimal | None
     status: Literal["holding", "ended", "no_bars"]
@@ -246,7 +247,12 @@ def daily_bars(result: BarsResult) -> dict[date, DailyBar]:
         if not bar.get("is_final") or bar.get("session", "regular") != "regular":
             continue
         day = _parse(str(bar["interval_start_utc"])).astimezone(NEW_YORK).date()
-        found[day] = DailyBar(day, Decimal(str(bar["low"])), Decimal(str(bar["close"])))
+        found[day] = DailyBar(
+            day,
+            Decimal(str(bar["low"])),
+            Decimal(str(bar["close"])),
+            Decimal(str(bar["high"])) if bar.get("high") is not None else None,
+        )
     return found
 
 
@@ -303,7 +309,7 @@ def _window(
         window.last_judged = d0
         return window
     reference = min(before.low, first.low)
-    window.reference_low, window.status, window.last_judged = reference, "holding", d0
+    window.hold_line, window.status, window.last_judged = reference, "holding", d0
     for offset, day in enumerate(sessions[position + 1 :], start=1):
         bar = bars.get(day)
         if bar is None:
@@ -317,6 +323,55 @@ def _window(
             break
         window.held_days += 1
     return window
+
+
+# -- hold line and Fibonacci retracement per session -----------------------------------
+
+#: Retracement ratios from the window high (0) to the hold line (1), 2026-12-04 사용자 결정
+#: "일반 피보나치".
+FIB_RATIOS = ("0", "0.236", "0.382", "0.5", "0.618", "0.786", "1")
+
+
+@dataclass(frozen=True)
+class WindowLevel:
+    """One session's levels inside a window, known at that session's close."""
+
+    session_date: date
+    hold_line: Decimal
+    high: Decimal  # the highest high from D0 through this session
+    fib: tuple[tuple[str, Decimal], ...]  # (ratio, price): high - ratio * (high - hold_line)
+
+
+def fib_prices(high: Decimal, hold_line: Decimal) -> tuple[tuple[str, Decimal], ...]:
+    span = high - hold_line
+    return tuple((ratio, high - Decimal(ratio) * span) for ratio in FIB_RATIOS)
+
+
+def window_levels(window: HoldWindow, bars: Mapping[date, DailyBar]) -> list[WindowLevel]:
+    """The hold line and the retracement of each session from D0 to the window's last day.
+
+    The last day is the session that closed below the hold line (the line is drawn on it so
+    the break shows), or the latest judged session while the window holds. The high is the
+    running highest high from D0, so a session's levels use no later bar. Sessions without a
+    final bar carry the levels of the session before.
+    """
+    if window.hold_line is None:
+        return []
+    first = bars.get(window.d0)
+    if first is None or first.high is None:
+        return []
+    high = first.high
+    levels = [WindowLevel(window.d0, window.hold_line, high, fib_prices(high, window.hold_line))]
+    for day in window.days:
+        bar = bars.get(day.session_date)
+        if bar is not None and bar.high is not None:
+            high = max(high, bar.high)
+        levels.append(
+            WindowLevel(
+                day.session_date, window.hold_line, high, fib_prices(high, window.hold_line)
+            )
+        )
+    return levels
 
 
 # -- the whole report ------------------------------------------------------------------
@@ -344,6 +399,124 @@ def _previous_session(calendar: UsEquityCalendar, day: date) -> date:
     raise ValueError(f"no session found before {day.isoformat()}")
 
 
+def latest_closed_session(calendar: UsEquityCalendar, now: datetime) -> date:
+    """The latest session whose regular session has closed by `now`."""
+    day = now.astimezone(NEW_YORK).date()
+    while True:
+        window = calendar.window_for_date(day)
+        if window is not None and window.regular_close_utc <= now:
+            return day
+        day -= timedelta(days=1)
+
+
+def judge_symbol(
+    symbol: str,
+    dates: list[date],
+    instrument_id: str,
+    calendar: UsEquityCalendar,
+    get_bars: GetBars,
+    last_session: date,
+    now: datetime,
+) -> tuple[list[HoldWindow], dict[date, DailyBar]]:
+    """One symbol's windows from its entry dates (sorted), judged through `last_session`."""
+    start = _previous_session(calendar, dates[0])
+    sessions = _sessions_between(calendar, start, max(last_session, dates[-1]))
+    first_window = calendar.window_for_date(start)
+    assert first_window is not None
+    # Bars queries take whole seconds only (`validate_bars_query`).
+    end = now.replace(microsecond=0)
+    result = get_bars(BarsQuery(instrument_id, "1d", first_window.pre_open_utc, end))
+    bars = {day: bar for day, bar in daily_bars(result).items() if day <= last_session}
+    # An entry in today's open session has no final D0 bar yet: `no_bars` for now.
+    found = hold_windows(symbol, dates, bars, sessions)
+    for window in found:
+        window.days = [day for day in window.days if day.session_date <= last_session]
+    return found, bars
+
+
+def entry_records(
+    data_dir: Path,
+    calendar: UsEquityCalendar,
+    from_date: date,
+    to_date: date,
+    condition_name: str,
+    now: datetime,
+) -> list[SessionRecord]:
+    """The record of every session from `from_date` to `to_date` that has opened by `now`."""
+    entry_sessions = _sessions_between(calendar, from_date, to_date)
+    if len(entry_sessions) > MAX_SESSIONS:
+        raise ValueError(f"at most {MAX_SESSIONS} sessions per request")
+    records: list[SessionRecord] = []
+    for day in entry_sessions:
+        window = calendar.window_for_date(day)
+        assert window is not None
+        if window.regular_open_utc > now:
+            continue
+        records.append(session_record(data_dir, window, condition_name, now))
+    return records
+
+
+def surge_hold_series(
+    data_dir: Path,
+    calendar: UsEquityCalendar,
+    symbol: str,
+    instrument_id: str,
+    from_date: date,
+    to_date: date,
+    condition_name: str,
+    get_bars: GetBars,
+    now: datetime,
+) -> dict[str, Any]:
+    """One symbol's windows with the hold line and retracement of each session, for the
+    chart overlay and backtest operands (2026-12-04 사용자 결정)."""
+    today = now.astimezone(NEW_YORK).date()
+    to_date = min(to_date, today)
+    records = entry_records(data_dir, calendar, from_date, to_date, condition_name, now)
+    entries = [entry for record in records for entry in record.entries if entry.symbol == symbol]
+    last_session = latest_closed_session(calendar, now)
+    windows: list[dict[str, Any]] = []
+    if entries:
+        dates = sorted({entry.session_date for entry in entries})
+        found, bars = judge_symbol(
+            symbol, dates, instrument_id, calendar, get_bars, last_session, now
+        )
+        for window in found:
+            document = _window_document(window, entries, instrument_id)
+            document["levels"] = [
+                {
+                    "session_date": level.session_date.isoformat(),
+                    "hold_line": _text(level.hold_line),
+                    "high": _text(level.high),
+                    "fib": [{"ratio": ratio, "price": _text(price)} for ratio, price in level.fib],
+                }
+                for level in window_levels(window, bars)
+            ]
+            windows.append(document)
+    return {
+        "kind": "surge_hold_series",
+        "schema_version": "0.1",
+        "symbol": symbol,
+        "instrument_id": instrument_id,
+        "definition_version": DEFINITION_VERSION,
+        "fib_ratios": list(FIB_RATIOS),
+        "from_date": from_date.isoformat(),
+        "to_date": to_date.isoformat(),
+        "judged_through": last_session.isoformat(),
+        "generated_at_utc": _utc(now),
+        "record_gaps": [
+            {
+                "session_date": record.session_date.isoformat(),
+                "from_utc": _utc(start),
+                "to_utc": _utc(end),
+                "reason": reason,
+            }
+            for record in records
+            for start, end, reason in record.gaps
+        ],
+        "windows": windows,
+    }
+
+
 def surge_hold_report(
     data_dir: Path,
     calendar: UsEquityCalendar,
@@ -359,27 +532,12 @@ def surge_hold_report(
     """
     today = now.astimezone(NEW_YORK).date()
     to_date = min(to_date, today)
-    entry_sessions = _sessions_between(calendar, from_date, to_date)
-    if len(entry_sessions) > MAX_SESSIONS:
-        raise ValueError(f"at most {MAX_SESSIONS} sessions per request")
-    records: list[SessionRecord] = []
-    for day in entry_sessions:
-        window = calendar.window_for_date(day)
-        assert window is not None
-        if window.regular_open_utc > now:
-            continue
-        records.append(session_record(data_dir, window, condition_name, now))
+    records = entry_records(data_dir, calendar, from_date, to_date, condition_name, now)
     by_symbol: dict[str, list[RegularEntry]] = {}
     for record in records:
         for entry in record.entries:
             by_symbol.setdefault(entry.symbol, []).append(entry)
-    # Sessions to judge: up to the latest one whose regular session has closed.
-    last_session = today
-    while True:
-        window = calendar.window_for_date(last_session)
-        if window is not None and window.regular_close_utc <= now:
-            break
-        last_session -= timedelta(days=1)
+    last_session = latest_closed_session(calendar, now)
     windows: list[dict[str, Any]] = []
     unknown_symbols: list[str] = []
     failures: list[dict[str, str]] = []
@@ -390,19 +548,14 @@ def surge_hold_report(
         if instrument_id is None:
             unknown_symbols.append(symbol)
             continue
-        start = _previous_session(calendar, dates[0])
-        sessions = _sessions_between(calendar, start, max(last_session, dates[-1]))
-        first_window = calendar.window_for_date(start)
-        assert first_window is not None
         try:
-            result = get_bars(BarsQuery(instrument_id, "1d", first_window.pre_open_utc, now))
+            found_windows, _bars = judge_symbol(
+                symbol, dates, instrument_id, calendar, get_bars, last_session, now
+            )
         except Exception as exc:  # a provider error leaves this symbol out, said why
             failures.append({"symbol": symbol, "error": type(exc).__name__, "message": str(exc)})
             continue
-        bars = {day: bar for day, bar in daily_bars(result).items() if day <= last_session}
-        # An entry in today's open session has no final D0 bar yet: `no_bars` for now.
-        for found in hold_windows(symbol, dates, bars, sessions):
-            found.days = [day for day in found.days if day.session_date <= last_session]
+        for found in found_windows:
             windows.append(_window_document(found, entries, instrument_id))
     windows.sort(key=lambda item: (item["d0"], item["symbol"]))
     return {
@@ -413,8 +566,8 @@ def surge_hold_report(
             "rule": DEFINITION_RULE,
             "condition_name": condition_name,
             "d0": "regular-hours entry (09:30-16:00 New York)",
-            "reference_low": "min(low of the session before D0, low of D0)",
-            "held": "regular-session close >= reference_low",
+            "hold_line": "min(low of the session before D0, low of D0)",
+            "held": "regular-session close >= hold_line",
             "calendar_id": calendar.calendar_id,
             "calendar_version": calendar.calendar_version,
         },
@@ -473,7 +626,7 @@ def _window_document(
         "previous_session": window.previous_session.isoformat(),
         "low_previous": _text(window.low_previous),
         "low_d0": _text(window.low_d0),
-        "reference_low": _text(window.reference_low),
+        "hold_line": _text(window.hold_line),
         "status": window.status,
         "end_date": None if window.end_date is None else window.end_date.isoformat(),
         "held_days": window.held_days,
@@ -500,11 +653,11 @@ def format_table(document: Mapping[str, Any]) -> str:
     lines = [
         f"D0 {document['from_date']}..{document['to_date']}, judged through "
         f"{document['judged_through']} ({document['definition']['version']})",
-        "D0          symbol   L            status   held  D+now  end         reentries",
+        "D0          symbol   hold line    status   held  D+now  end         reentries",
     ]
     for item in document["windows"]:
         lines.append(
-            f"{item['d0']}  {item['symbol']:<7}  {item['reference_low'] or '-':<11}  "
+            f"{item['d0']}  {item['symbol']:<7}  {item['hold_line'] or '-':<11}  "
             f"{item['status']:<7}  {item['held_days']:>4}  "
             f"{'' if item['current_offset'] is None else item['current_offset']:>5}  "
             f"{item['end_date'] or '':<10}  {','.join(item['reentries'])}"

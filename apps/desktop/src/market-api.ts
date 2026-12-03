@@ -23,6 +23,7 @@ import type {
   SessionWindow,
   StockInfo,
   FilingSplitsResponse,
+  SurgeHoldSeries,
   StockRankingsResponse,
   SymbolSearchResponse,
   ReconciliationRecord,
@@ -108,6 +109,8 @@ export interface MarketApi {
   searchSymbols(query: string, limit?: number): Promise<SymbolSearchResponse>;
   /** Splits read from filings by the dilution analyzer (ADR 0046). */
   filingSplits(instrumentId: string): Promise<FilingSplitsResponse>;
+  /** 시세 유지선·피보나치 of one US ticker's surge hold windows (ADR 0057). */
+  surgeHoldSeries?(symbol: string): Promise<SurgeHoldSeries>;
   quote(
     instrumentId: string,
     sessionDate: string,
@@ -523,6 +526,13 @@ export function createMarketApi(
       return get<SymbolSearchResponse>(
         `/v1/market/symbols?${params.toString()}`,
         "symbol_search_response",
+      );
+    },
+    surgeHoldSeries(symbol) {
+      const params = new URLSearchParams({ symbol });
+      return get<SurgeHoldSeries>(
+        `/v1/screening/surge-hold/series?${params.toString()}`,
+        "surge_hold_series",
       );
     },
     filingSplits(instrumentId) {

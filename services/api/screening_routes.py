@@ -37,7 +37,7 @@ from services.screening.momentum import momentum_check
 from services.screening.session_dates import recorded_sessions
 from services.screening.stage4 import stage4_by_symbol
 from services.screening.store import CheckNotFoundError, ScreeningStore
-from services.screening.surge_hold import surge_hold_report
+from services.screening.surge_hold import surge_hold_report, surge_hold_series
 
 CONDITION_NAME = "SIW_당일급등주"
 SYMBOL = re.compile(r"^[A-Z][A-Z0-9.]{0,9}$")
@@ -51,6 +51,8 @@ DILUTION_WAIT_SECONDS = 15.0
 CARRIED = ("stage4",)
 #: Days back `GET /v1/screening/surge-hold` reads entries from by default.
 SURGE_HOLD_DEFAULT_DAYS = 30
+#: Days back `GET /v1/screening/surge-hold/series` reads entries from by default.
+SURGE_HOLD_SERIES_DEFAULT_DAYS = 180
 
 
 class CandidateRequest(BaseModel):
@@ -390,6 +392,49 @@ def register_screening_routes(
             )
         except ValueError as exc:
             return error_response(request, 422, "invalid_range", str(exc))
+        return respond(document)
+
+    @application.get("/v1/screening/surge-hold/series", response_model=None)
+    def surge_hold_series_route(
+        request: Request,
+        symbol: str = Query(min_length=1, max_length=10),
+        from_date: date | None = None,
+        to_date: date | None = None,
+    ) -> Response:
+        """One symbol's hold windows with the hold line (시세 유지선) and the Fibonacci
+        retracement from the window high to it, per session (chart overlay, backtest)."""
+        root = data_dir()
+        if root is None:
+            return unavailable(request)
+        ticker = symbol.strip().upper()
+        if not SYMBOL.fullmatch(ticker):
+            return error_response(request, 422, "invalid_symbol", "a US ticker such as AAPL")
+        listing = listing_for(ticker)
+        if listing is None:
+            return error_response(
+                request, 422, "unknown_symbol", f"{ticker} is not in the app's symbol list"
+            )
+        now = clock()
+        last = to_date or now.astimezone(NEW_YORK).date()
+        first = from_date or last - timedelta(days=SURGE_HOLD_SERIES_DEFAULT_DAYS)
+        if first > last:
+            return error_response(request, 422, "invalid_range", "from_date is after to_date")
+        try:
+            document = surge_hold_series(
+                root,
+                calendar,
+                ticker,
+                str(listing["instrument"]["instrument_id"]),
+                first,
+                last,
+                CONDITION_NAME,
+                (get_daily_bars or get_bars)(),
+                now,
+            )
+        except ValueError as exc:
+            return error_response(request, 422, "invalid_range", str(exc))
+        except MarketDataError as exc:
+            return error_response(request, 502, "market_data_unavailable", str(exc))
         return respond(document)
 
     @application.post("/v1/screening/candidates", response_model=None)

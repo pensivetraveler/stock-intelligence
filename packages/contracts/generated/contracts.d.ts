@@ -95,6 +95,7 @@ export type StockIntelligenceWorkstationContractsV01 =
   | ScreeningCandidates
   | ScreeningSessions
   | SurgeHoldWindows
+  | SurgeHoldSeries
   | ScreeningCheck
   | ScreeningFlowWatch
   | ScreeningScript
@@ -11884,7 +11885,7 @@ export interface ScreeningSessions {
   }[];
 }
 /**
- * 일봉 시세 유지 구간(2026-12-04 사용자 정의, ADR 0057): D0 is a session in which the condition (ADR 0051) added the symbol during regular hours (09:30-16:00 New York); reference_low = min(low of the session before D0, low of D0); the window holds while each later session's regular close is >= reference_low and ends on the first close below it. Re-entries while holding continue the window. Read from the condition record and final daily bars only. Not an order.
+ * 일봉 시세 유지 구간(2026-12-04 사용자 정의, ADR 0057): D0 is a session in which the condition (ADR 0051) added the symbol during regular hours (09:30-16:00 New York); hold_line (시세 유지선) = min(low of the session before D0, low of D0); the window holds while each later session's regular close is >= hold_line and ends on the first close below it. Re-entries while holding continue the window. Read from the condition record and final daily bars only. Not an order.
  */
 export interface SurgeHoldWindows {
   kind: "surge_hold_windows";
@@ -11894,7 +11895,7 @@ export interface SurgeHoldWindows {
     rule: string;
     condition_name: string;
     d0: string;
-    reference_low: string;
+    hold_line: string;
     held: string;
     calendar_id: string;
     calendar_version: string;
@@ -11931,7 +11932,7 @@ export interface SurgeHoldWindows {
     previous_session: string;
     low_previous: DecimalString | null;
     low_d0: DecimalString | null;
-    reference_low: DecimalString | null;
+    hold_line: DecimalString | null;
     status: "holding" | "ended" | "no_bars";
     end_date: string | null;
     held_days: number;
@@ -11956,6 +11957,1181 @@ export interface SurgeHoldWindows {
     symbol: string;
     error: string;
     message: string;
+  }[];
+}
+/**
+ * 시세 유지선(hold_line)·피보나치 되돌림(2026-12-04 사용자 결정, ADR 0057): one symbol's surge hold windows (as in surge_hold_windows) with, for each session from D0 to the window's last day, the hold line, the running highest high from D0 and the retracement prices high - ratio × (high - hold_line). A session's levels use no later bar. For the daily chart overlay and backtest operands. Not an order.
+ */
+export interface SurgeHoldSeries {
+  kind: "surge_hold_series";
+  schema_version: SchemaVersion;
+  symbol: string;
+  instrument_id: string;
+  definition_version: string;
+  /**
+   * @minItems 1
+   * @maxItems 20
+   */
+  fib_ratios:
+    | [DecimalString]
+    | [DecimalString, DecimalString]
+    | [DecimalString, DecimalString, DecimalString]
+    | [DecimalString, DecimalString, DecimalString, DecimalString]
+    | [
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+      ]
+    | [
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+      ]
+    | [
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+      ]
+    | [
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+      ]
+    | [
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+      ]
+    | [
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+      ]
+    | [
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+      ]
+    | [
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+      ]
+    | [
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+      ]
+    | [
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+      ]
+    | [
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+      ]
+    | [
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+      ]
+    | [
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+      ]
+    | [
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+      ]
+    | [
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+      ]
+    | [
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+        DecimalString,
+      ];
+  from_date: string;
+  to_date: string;
+  judged_through: string;
+  generated_at_utc: UtcTimestamp;
+  record_gaps: {
+    session_date: string;
+    from_utc: UtcTimestamp;
+    to_utc: UtcTimestamp;
+    reason: "no_record" | "between_watches" | "not_recording" | "not_pulled";
+  }[];
+  windows: {
+    symbol: string;
+    instrument_id: string;
+    d0: string;
+    first_entry_utc: UtcTimestamp;
+    first_entry_kst: string;
+    first_entry_how: "enter_event" | "list_regular";
+    previous_session: string;
+    low_previous: DecimalString | null;
+    low_d0: DecimalString | null;
+    hold_line: DecimalString | null;
+    status: "holding" | "ended" | "no_bars";
+    end_date: string | null;
+    held_days: number;
+    current_offset: number | null;
+    reentries: string[];
+    days: {
+      session_date: string;
+      offset: number;
+      close: DecimalString | null;
+      held: boolean | null;
+    }[];
+    note: string | null;
+    levels: {
+      session_date: string;
+      hold_line: DecimalString;
+      high: DecimalString;
+      /**
+       * @minItems 1
+       * @maxItems 20
+       */
+      fib:
+        | [
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+          ]
+        | [
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+          ]
+        | [
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+          ]
+        | [
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+          ]
+        | [
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+          ]
+        | [
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+          ]
+        | [
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+          ]
+        | [
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+          ]
+        | [
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+          ]
+        | [
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+          ]
+        | [
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+          ]
+        | [
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+          ]
+        | [
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+          ]
+        | [
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+          ]
+        | [
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+          ]
+        | [
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+          ]
+        | [
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+          ]
+        | [
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+          ]
+        | [
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+          ]
+        | [
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+            {
+              ratio: DecimalString;
+              price: DecimalString;
+            },
+          ];
+    }[];
   }[];
 }
 /**
