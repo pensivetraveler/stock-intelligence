@@ -1501,11 +1501,11 @@ describe("chart workspace", () => {
 
     // The statement import sits at the bottom of the journal panel.
     openPanel("Trade journal");
-    fireEvent.click(screen.getByText("Import broker statement (CSV)"));
+    fireEvent.click(screen.getByText("Import broker statement (CSV or Excel)"));
     const csv = new File(["Date/Time,Symbol\n"], "without_ids.csv", {
       type: "text/csv",
     });
-    fireEvent.change(screen.getByLabelText("CSV file"), {
+    fireEvent.change(screen.getByLabelText("CSV or .xlsx file"), {
       target: { files: [csv] },
     });
     fireEvent.change(screen.getByLabelText(/Broker label/), {
