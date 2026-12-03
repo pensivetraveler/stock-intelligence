@@ -24,6 +24,7 @@ from services.assistant.conversion import (
     save_blocks,
     system_prompt,
 )
+from services.backtest.indicators import SOURCE_INDICATORS
 from services.backtest.strategy import fingerprint
 from services.review.store import ReviewStore
 from tests.assistant.test_indicator_assistant_api import Scripted
@@ -274,6 +275,72 @@ def test_the_prompt_names_every_indicator_and_engine_limit() -> None:
     prompt = system_prompt("en")
     assert "supertrend:" in prompt and "cross_above" in prompt
     assert "no short positions" in prompt
+
+
+def test_the_prompt_offers_a_source_only_to_source_indicators() -> None:
+    prompt = system_prompt("en")
+    assert '"source": "close"|"open"|"high"|"low"|"hl2"|"hlc3"|"ohlc4"' in prompt
+    assert f"Only these take a source: {', '.join(sorted(SOURCE_INDICATORS))}." in prompt
+    assert "as hl2 in ta.rsi(hl2, 14)" in prompt
+    assert "any other indicator from anything but the close is\n unconvertible" in prompt
+    # B3 (another timeframe) is not approved: the engine limit stays as it was.
+    assert "no values from another\ntimeframe or symbol" in prompt
+
+
+RSI_HL2 = {
+    "op": "lt",
+    "left": {"indicator": "rsi", "params": {"length": 14}, "source": "hl2"},
+    "right": {"value": "30"},
+}
+
+
+def test_an_rsi_of_hl2_keeps_its_source(client: TestClient, converter: Converter) -> None:
+    # ta.rsi(hl2, 14) < 30: the chart's hl2 RSI must not become a close RSI.
+    converter.replies.append(reply({**DEFINITION, "entry": RSI_HL2}))
+    result = latest(convert(client, ["ta.rsi(hl2, 14) < 30", *CONDITIONS[1:]]))
+    assert result["complete"] is True
+    assert result["definition"]["entry"]["left"]["source"] == "hl2"
+
+
+def test_a_source_on_another_indicator_goes_back_and_stays_unconvertible(
+    client: TestClient, converter: Converter
+) -> None:
+    # ta.atr reads highs and lows: a source would change what it means.
+    atr_hl2 = {
+        "op": "gt",
+        "left": {"indicator": "atr", "params": {"length": 14}, "source": "hl2"},
+        "right": {"value": "1"},
+    }
+    mapping = [
+        {
+            "index": 0,
+            "status": "unconvertible",
+            "rule_paths": [],
+            "reason": "atr에는 원천이 없습니다",
+        },
+        *MAPPED[1:],
+    ]
+    converter.replies += [reply({**DEFINITION, "entry": atr_hl2}), reply("", mapping)]
+    result = latest(convert(client))
+    assert "atr takes no source" in converter.calls[1]["messages"][-1]["content"]
+    assert result["definition"] is None
+    assert result["complete"] is False
+    assert result["mapping"][0]["status"] == "unconvertible"
+    assert any("condition 0 cannot be converted" in p for p in result["problems"])
+
+
+def test_a_conversion_without_a_source_is_unchanged(
+    client: TestClient, converter: Converter
+) -> None:
+    converter.replies.append(reply())
+    result = latest(convert(client))
+    assert result["complete"] is True
+    assert result["definition"]["entry"] == {
+        "op": "cross_above",
+        "left": {"indicator": "ema", "params": {"length": 5}, "output": "value"},
+        "right": {"indicator": "ema", "params": {"length": 20}, "output": "value"},
+    }
+    assert "source" not in json.dumps(result["definition"])
 
 
 def test_rule_parts_and_mapping_helpers() -> None:
