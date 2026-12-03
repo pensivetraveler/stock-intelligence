@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from services.backtest.indicators import INDICATORS
+from services.backtest.indicators import INDICATORS, SOURCE_INDICATORS, SOURCES
 from services.backtest.strategy import StrategyError, validate_definition
 
 SCRIPT_MODEL = "script"
@@ -86,6 +86,22 @@ def _operand(slot: dict[str, Any], assumptions: list[dict[str, Any]]) -> dict[st
 
 
 def _unscaled(slot: dict[str, Any], assumptions: list[dict[str, Any]]) -> dict[str, Any]:
+    operand = _unsourced(slot, assumptions)
+    # The price an indicator reads ("the 20-day average of hl2"): the engine takes it on the
+    # indicators reading closes only (ADR 0039 amendment). The card schema (v2) has no slot for
+    # it yet, so only a slot carrying "source" sets it; close or none is the engine's default
+    # and is not written, so a card without it converts as before.
+    source = slot.get("source") or "close"
+    if source == "close":
+        return operand
+    if source not in SOURCES:
+        raise NotScriptable(f"the price source '{source}' is not in the engine")
+    if operand.get("indicator") not in SOURCE_INDICATORS:
+        raise NotScriptable(f"a price source on '{slot.get('name')}' has no rule form")
+    return {**operand, "source": source}
+
+
+def _unsourced(slot: dict[str, Any], assumptions: list[dict[str, Any]]) -> dict[str, Any]:
     kind, name, period = slot.get("kind"), slot.get("name"), slot.get("period")
     if name == "other":
         # The extractor found no slot for it (a Fibonacci ratio landed in a value slot as

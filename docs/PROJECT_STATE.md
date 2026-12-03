@@ -3828,3 +3828,9 @@
 ## 2026-12-04 Pine → 규칙 변환 프롬프트에 지표 소스 추가(ADR 0039 개정 후속)
 
 - Pine 변환(`services/assistant/conversion.py`)과 기법 카드 초안이 함께 쓰는 규칙 형식 설명에 피연산자 `source`와 받는 지표 13개(`SOURCE_INDICATORS`)를 넣었다. `ta.rsi(hl2, 14)`는 `source: "hl2"`로 옮기고, 대상 밖 지표에 소스가 붙은 조건은 unconvertible이다(검증도 거절해 다시 묻는다). 시간대 문구(B3 미승인)는 그대로다. 시험: `tests/assistant/test_strategy_conversion_api.py` 4개 추가, `tests/assistant tests/technique_cards tests/backtest` 421 통과. 기법 카드 스크립트 변환(`script_rules.py`)은 아직 소스를 쓰지 않는다.
+
+## 2026-12-04 기법 카드 스크립트 변환이 지표 가격 원천을 쓴다(ADR 0039 개정 후속)
+
+- **한 일:** `script_rules._unscaled`가 조건 칸의 `source`(hl2 등)를 지표 피연산자 `source`로 넣는다. 종가이거나 없으면 넣지 않아 기존 카드의 변환 결과는 그대로다. `SOURCE_INDICATORS` 밖 지표·가격 칸에 원천이 있거나 엔진에 없는 원천이면 옮기지 않고(`NotScriptable`) 이유를 남긴다. `base_timeframe` 동작은 바꾸지 않았다(B3 미승인).
+- **시험:** `tests/technique_cards/test_script_rules.py`에 2개(원천 반영·종가는 생략, 못 받는 원천 4가지). `tests/technique_cards`·`tests/backtest` 통과, ruff·mypy 통과.
+- **반영 안 함(결정 대기):** 구조화 카드 스키마(v2) 피연산자에 `source` 칸이 없어 추출기가 채우지 않는다. 지금은 칸에 `source`가 있어야만 쓰인다. 칸 추가는 엄격 스키마 변경(필수 칸·버전 v3·기존 카드 검증·추출 프롬프트·평가 세트·haiku 엄격 호출 확인)이라 사용자 결정 뒤에 한다.

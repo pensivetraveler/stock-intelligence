@@ -454,3 +454,40 @@ def test_saying_a_field_is_not_used_is_still_scripted() -> None:
         "",
     )
     assert result["place"] == {"kind": "absent", "pointer": "/take_profit_pct"}
+
+
+def test_a_price_source_on_an_indicator_slot_becomes_the_operand_source() -> None:
+    # ADR 0039 amendment: "the 20-day average of the high-low midpoint" reads hl2.
+    hl2 = _convert(right={**_op("indicator", "sma", period=20), "source": "hl2"})
+    assert hl2["place"]["rule"]["right"] == {
+        "indicator": "sma", "params": {"length": 20}, "output": "value", "source": "hl2"
+    }  # fmt: skip
+    assert hl2["assumptions"] == []
+    # A band keeps its width and its source together.
+    band = _convert(
+        right={**_op("indicator", "bollinger_lower", period=20), "value": 2, "source": "hlc3"}
+    )
+    assert band["place"]["rule"]["right"] == {
+        "indicator": "bb", "params": {"length": 20, "mult": 2}, "output": "lower",
+        "source": "hlc3",
+    }  # fmt: skip
+    # close (or no source) is the engine's default and is not written.
+    close = _convert(right={**_op("indicator", "sma", period=20), "source": "close"})
+    plain = _convert(right=_op("indicator", "sma", period=20))
+    assert close["place"] == plain["place"]
+    assert "source" not in plain["place"]["rule"]["right"]
+
+
+@pytest.mark.parametrize(
+    ("right", "reason"),
+    [
+        ({**_op("indicator", "atr", period=14), "source": "hl2"}, "price source on 'atr'"),
+        ({**_op("indicator", "vwap"), "source": "ohlc4"}, "price source on 'vwap'"),
+        ({**_op("price", "high"), "source": "hl2"}, "price source on 'high'"),
+        ({**_op("indicator", "sma", period=20), "source": "typical"}, "'typical' is not"),
+    ],
+)
+def test_a_price_source_the_engine_cannot_take_is_left(right: dict[str, Any], reason: str) -> None:
+    result = _convert(right=right)
+    assert result["place"] is None
+    assert reason in result["reason"]
