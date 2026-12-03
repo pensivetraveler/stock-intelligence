@@ -94,6 +94,9 @@ class InstrumentInput:
     warning_details: list[dict[str, Any]] = field(default_factory=list)
     # Larger-timeframe bars by timeframe, loaded when rule operands ask for them (B3).
     higher: dict[str, HigherInput] = field(default_factory=dict)
+    # Data indicator values (`data_indicators`) by indicator, then exchange-local session
+    # date (YYYY-MM-DD), then output; loaded when rule operands ask for them.
+    data_levels: dict[str, dict[str, dict[str, float]]] = field(default_factory=dict)
 
 
 def _epoch(text: str) -> int:

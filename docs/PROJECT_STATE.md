@@ -3879,3 +3879,9 @@
 - **추가:** `surge_hold.window_levels`·`surge_hold_series`, `GET /v1/screening/surge-hold/series?symbol=`, 계약 `surge_hold_series`(fixture `surge-hold-series.json`). 데스크톱 `surge-hold.ts`(지표 `surge_hold`, `DATA_INDICATORS`), `market-api.surgeHoldSeries`, `ChartPanel`이 미국 일봉에서 그 지표가 있을 때만 받아 `IndicatorContext.surgeHold`로 넘김.
 - **시험:** `tests/screening/test_surge_hold.py` 8개(누적 고가·되돌림 값·이탈일까지, 종목 시계열 API·계약), `apps/desktop/src/surge-hold.test.ts` 2개. `./scripts/verify.sh` 결과는 PR에 적는다.
 - **확인 못 한 것:** 실제 차트 화면(상주 API 재배포 전이라 새 엔드포인트 없음, 합성 공급자는 일봉 구간이 없음). 백테스트 피연산자는 다음 PR.
+
+## 2026-12-04 시세 유지선·피보나치: 백테스트 규칙 피연산자(ADR 0057, mondash 535)
+
+- **추가:** `services/backtest/data_indicators.py`(`surge_hold`, 출력 7개, `data_indicators_used`). 규칙 검증 `_data_operand`(params·source·timeframe 없음). `InstrumentInput.data_levels`, `RuleSignals`가 세션 날짜로 시계열을 만들어 `custom_series`에 넣음(`mult`는 빼고 `offset`은 키에 둠). `BacktestRunner(data_levels=…)`: 일봉이 아니면 접수 거절, 로더 없으면 거절. 앱은 `surge_hold.backtest_levels`(첫날 120일 전부터, 기록 시작 2026-11-20, 실행과 같은 가격 조정)로 채움. 데스크톱 규칙 빌더 목록에 `surge_hold`(시간대 칸 숨김).
+- **시험:** `tests/backtest/test_data_indicator_rules.py` 5개(검증, 날짜별 값·offset·mult, 안 불렀을 때 오류, 접수 거절 두 가지, 기록에서 값 만들기), `backtest-model.test.ts` 1개 추가·1개 갱신. `./scripts/verify.sh` 결과는 PR에 적는다.
+- **확인 못 한 것:** 실제 기록으로 백테스트 실행(상주 API 재배포 뒤). 기록이 11-20부터라 지금은 약 2주 치만 값이 있다.
