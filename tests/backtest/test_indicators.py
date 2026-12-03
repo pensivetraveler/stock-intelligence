@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from scripts.indicator_parity_fixture import build
 from services.backtest.indicators import INDICATORS, Bar, compute, ema, sma
 
 FIXTURE = json.loads(
@@ -74,3 +75,11 @@ def test_fractional_settings_are_range_checked() -> None:
         compute("psar", BARS, {"maximum": 5})
     with pytest.raises(ValueError, match="between"):
         compute("supertrend", BARS, {"factor": 0})
+    with pytest.raises(ValueError, match="between"):
+        compute("bb", BARS, {"mult": -2})
+    with pytest.raises(ValueError, match="between"):
+        compute("bb", BARS, {"mult": 11})
+
+
+def test_the_fixture_script_reproduces_the_fixture() -> None:
+    assert build(FIXTURE) == FIXTURE
