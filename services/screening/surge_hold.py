@@ -395,7 +395,9 @@ def surge_hold_report(
         first_window = calendar.window_for_date(start)
         assert first_window is not None
         try:
-            result = get_bars(BarsQuery(instrument_id, "1d", first_window.pre_open_utc, now))
+            # Bars queries take whole seconds only (`validate_bars_query`).
+            end = now.replace(microsecond=0)
+            result = get_bars(BarsQuery(instrument_id, "1d", first_window.pre_open_utc, end))
         except Exception as exc:  # a provider error leaves this symbol out, said why
             failures.append({"symbol": symbol, "error": type(exc).__name__, "message": str(exc)})
             continue

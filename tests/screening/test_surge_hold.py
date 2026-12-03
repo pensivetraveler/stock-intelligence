@@ -18,7 +18,7 @@ from services.collector.condition_watch import ConditionWatchStore
 from services.market_data.broker_common import instrument_listing
 from services.market_data.calendar import UsEquityCalendar
 from services.market_data.kiwoom_conditions import Condition, ConditionEvent, ConditionTicker
-from services.market_data.provider import BarsQuery, BarsResult
+from services.market_data.provider import BarsQuery, BarsResult, validate_bars_query
 from services.screening.surge_hold import DailyBar, format_table, hold_windows, session_record
 
 CALENDAR = UsEquityCalendar("XNAS")
@@ -90,7 +90,8 @@ def test_a_late_first_watch_leaves_a_gap_and_ambiguous_lists(tmp_path: Path) -> 
 
 
 def sessions(first: date, count: int) -> list[date]:
-    days, day = [], first
+    days: list[date] = []
+    day = first
     while len(days) < count:
         if CALENDAR.window_for_date(day) is not None:
             days.append(day)
@@ -180,10 +181,12 @@ def daily(instrument_id: str, values: dict[date, tuple[str, str]]) -> BarsResult
 
 def test_api_reports_windows_from_the_record(tmp_path: Path) -> None:
     record_monday(tmp_path)
-    now = utc(date(2026, 11, 12), 22)  # Thursday after the close
+    # Thursday after the close; a clock with milliseconds, as the app's is.
+    now = utc(date(2026, 11, 12), 22).replace(microsecond=123456)
     asked: list[BarsQuery] = []
 
     def get_bars(query: BarsQuery) -> BarsResult:
+        validate_bars_query(query)  # the bars service rejects sub-second times
         asked.append(query)
         symbol = query.instrument_id.split(":")[1]
         values = {
