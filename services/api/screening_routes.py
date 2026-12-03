@@ -37,6 +37,7 @@ from services.screening.momentum import momentum_check
 from services.screening.session_dates import recorded_sessions
 from services.screening.stage4 import stage4_by_symbol
 from services.screening.store import CheckNotFoundError, ScreeningStore
+from services.screening.surge_hold import surge_hold_report
 
 CONDITION_NAME = "SIW_당일급등주"
 SYMBOL = re.compile(r"^[A-Z][A-Z0-9.]{0,9}$")
@@ -48,6 +49,8 @@ SESSIONS_MAX = 500
 DILUTION_WAIT_SECONDS = 15.0
 #: Result keys a refresh keeps from the waiting check (the stage 4 request, ADR 0057 §4).
 CARRIED = ("stage4",)
+#: Days back `GET /v1/screening/surge-hold` reads entries from by default.
+SURGE_HOLD_DEFAULT_DAYS = 30
 
 
 class CandidateRequest(BaseModel):
@@ -182,7 +185,10 @@ def register_screening_routes(
     dilution_service: Callable[[], DilutionService] | None = None,
     dilution_wait_seconds: float = DILUTION_WAIT_SECONDS,
     sleep: Callable[[float], None] | None = None,
+    get_daily_bars: Callable[[], GetBars] | None = None,
 ) -> None:
+    """`get_daily_bars` serves the surge-hold daily bars (split-adjusted in the app, so a
+    split inside a window is not read as a break); `get_bars` when not given."""
     calendar = UsEquityCalendar("XNAS")
 
     def session_window(requested: date | None) -> Any:
@@ -348,6 +354,43 @@ def register_screening_routes(
                 ),
             }
         )
+
+    @application.get("/v1/screening/surge-hold", response_model=None)
+    def surge_hold(
+        request: Request,
+        from_date: date | None = None,
+        to_date: date | None = None,
+    ) -> Response:
+        """Hold windows after regular-hours condition entries (일봉 시세 유지 구간,
+        `services.screening.surge_hold`): D0s from the sessions `from_date`..`to_date`
+        (default: the last 30 days), each judged on final daily bars up to now."""
+        root = data_dir()
+        if root is None:
+            return unavailable(request)
+        now = clock()
+        last = to_date or now.astimezone(NEW_YORK).date()
+        first = from_date or last - timedelta(days=SURGE_HOLD_DEFAULT_DAYS)
+        if first > last:
+            return error_response(request, 422, "invalid_range", "from_date is after to_date")
+
+        def instrument_for(symbol: str) -> str | None:
+            listing = listing_for(symbol)
+            return None if listing is None else str(listing["instrument"]["instrument_id"])
+
+        try:
+            document = surge_hold_report(
+                root,
+                calendar,
+                first,
+                last,
+                CONDITION_NAME,
+                instrument_for,
+                (get_daily_bars or get_bars)(),
+                now,
+            )
+        except ValueError as exc:
+            return error_response(request, 422, "invalid_range", str(exc))
+        return respond(document)
 
     @application.post("/v1/screening/candidates", response_model=None)
     def add_candidate(request: Request, body: CandidateRequest) -> Response:
