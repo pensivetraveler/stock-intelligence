@@ -3824,3 +3824,9 @@
 - **시험:** `tests/market_data/test_kiwoom_quotes.py`에 3개 추가(변환, 거절, API). `./scripts/verify.sh` 결과는 PR에 적는다.
 - **위험:** 조건검색 수집기와 같은 실전 키를 써서 동시에 돌면 토큰을 서로 바꿀 수 있다(ADR 0029·0047).
 - **확인 못 한 것:** 사용자 키로 실제 조회(장중), `FT` 실시간 10호가는 만들지 않았다.
+
+## 2026-12-04 기법 카드 스크립트 변환이 지표 가격 원천을 쓴다(ADR 0039 개정 후속)
+
+- **한 일:** `script_rules._unscaled`가 조건 칸의 `source`(hl2 등)를 지표 피연산자 `source`로 넣는다. 종가이거나 없으면 넣지 않아 기존 카드의 변환 결과는 그대로다. `SOURCE_INDICATORS` 밖 지표·가격 칸에 원천이 있거나 엔진에 없는 원천이면 옮기지 않고(`NotScriptable`) 이유를 남긴다. `base_timeframe` 동작은 바꾸지 않았다(B3 미승인).
+- **시험:** `tests/technique_cards/test_script_rules.py`에 2개(원천 반영·종가는 생략, 못 받는 원천 4가지). `tests/technique_cards`·`tests/backtest` 통과, ruff·mypy 통과.
+- **반영 안 함(결정 대기):** 구조화 카드 스키마(v2) 피연산자에 `source` 칸이 없어 추출기가 채우지 않는다. 지금은 칸에 `source`가 있어야만 쓰인다. 칸 추가는 엄격 스키마 변경(필수 칸·버전 v3·기존 카드 검증·추출 프롬프트·평가 세트·haiku 엄격 호출 확인)이라 사용자 결정 뒤에 한다.

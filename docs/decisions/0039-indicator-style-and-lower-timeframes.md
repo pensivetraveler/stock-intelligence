@@ -63,7 +63,8 @@ Until now the source existed only on the chart. A rule operand always read the c
 - **Pine template:** the source replaces `close` in the indicator's Pine expression, so `ta.rsi(hl2, 14)` is written instead of a silent close.
 - **Parity:** `parity.json` holds source cases (sma open, rsi hl2, macd hlc3, bb ohlc4, stochrsi low, roc high) and `source_indicators`. Both TypeScript and Python check them.
 - **Not yet:**
-  - The technique card script conversion (`script_rules.py`) and the Pine → rules conversion prompt (`services/assistant/conversion.py`) do not write `source`. Their owning sessions follow up.
+  - The Pine → rules conversion prompt (`services/assistant/conversion.py`) does not write `source`. Its owning session follows up.
+  - The technique card script conversion (`script_rules.py`) writes `source` when a condition slot carries one (2026-12-04): close or none is left out, and a source on an indicator outside `SOURCE_INDICATORS` (or on a price) leaves the item unscripted. The card schema (v2) has no `source` slot yet, so the extractor never fills it; adding one is a strict-schema change waiting for the user's decision.
   - The Claude review tool (`services/review/tools.py`) and `ctx.indicator` in Python strategies and indicators still compute on the close.
 
 ## Alternatives considered
