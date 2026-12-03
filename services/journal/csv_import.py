@@ -56,7 +56,20 @@ HEADER_HINTS: dict[str, tuple[str, ...]] = {
     "fees": ("fees", "fee", "commission", "commissions", "comm/fee"),
     "broker_execution_id": ("execution id", "exec id", "fill id", "trade id", "transaction id"),
 }
-BUY_WORDS = {"buy", "b", "bot", "bought", "buy to cover", "btc", "buy to open", "bto"}
+BUY_WORDS = {
+    "buy",
+    "b",
+    "bot",
+    "bought",
+    "buy to cover",
+    "btc",
+    "buy to open",
+    "bto",
+    # Korean statements (ADR 0064 §3.1).
+    "매수",
+    "현금매수",
+    "신용매수",
+}
 SELL_WORDS = {
     "sell",
     "s",
@@ -68,6 +81,9 @@ SELL_WORDS = {
     "sto",
     "sell to close",
     "stc",
+    "매도",
+    "현금매도",
+    "신용매도",
 }
 LIKELY_ACCOUNT_NUMBER = re.compile(r"\d{6,}")
 
@@ -189,6 +205,11 @@ NAIVE_FORMATS = (
     "%m/%d/%Y %H:%M",
     "%m/%d/%Y %I:%M:%S %p",
     "%m/%d/%Y %I:%M %p",
+    # Korean statements write the year first with slashes or dots (ADR 0064 §3.1).
+    "%Y/%m/%d %H:%M:%S",
+    "%Y/%m/%d %H:%M",
+    "%Y.%m.%d %H:%M:%S",
+    "%Y.%m.%d %H:%M",
 )
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Callable
 from datetime import date, datetime, time, timezone
 from decimal import Decimal
@@ -9,7 +10,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from starlette.responses import Response
 
 from packages.contracts.validator import validate_document
@@ -36,6 +37,7 @@ from services.journal.ledger import (
 )
 from services.journal.reconcile import Parameters, reconcile
 from services.journal.store import JournalConflictError, JournalStore, request_hash
+from services.journal.xlsx_import import MAX_HEADER_ROW, MAX_XLSX_BASE64, decode_xlsx, read_xlsx
 from services.market_data.instruments import calendar_for, market_of
 
 DecimalText = Annotated[str, StringConstraints(pattern=r"^(0|[1-9][0-9]*)(\.[0-9]{1,8})?$")]
@@ -316,11 +318,18 @@ def register_journal_routes(
 
 
 class StatementImportRequest(BaseModel):
-    """A broker statement CSV as text, read by the browser; it is never stored."""
+    """A broker statement read by the browser; it is never stored.
+
+    A CSV arrives as text. An .xlsx (ADR 0064 §3.1) arrives as base64 in `content`,
+    with the sheet and header row to read.
+    """
 
     model_config = ConfigDict(extra="forbid")
     file_name: Annotated[str, StringConstraints(min_length=1, max_length=255)]
-    content: Annotated[str, StringConstraints(max_length=MAX_FILE_BYTES)]
+    content: Annotated[str, StringConstraints(max_length=MAX_XLSX_BASE64)]
+    file_format: Literal["csv", "xlsx"] = "csv"
+    sheet: Annotated[str, StringConstraints(min_length=1, max_length=64)] | None = None
+    header_row: Annotated[int, Field(ge=1, le=MAX_HEADER_ROW)] = 1
     broker_label: Annotated[str, StringConstraints(min_length=1, max_length=64)]
     timestamp_timezone: Literal["America/New_York", "Asia/Seoul", "UTC"] = "America/New_York"
     delimiter: Literal[",", ";", "\t"] = ","
@@ -350,10 +359,21 @@ def register_import_routes(
             delimiter=body.delimiter,
             mapping=body.mapping,
         )
-        columns, rows = read_rows(request)
+        sheets: list[str] | None = None
+        sheet: str | None = None
+        if body.file_format == "xlsx":
+            data = decode_xlsx(body.content)
+            sheets, sheet, columns, rows = read_xlsx(data, body.sheet, body.header_row)
+            sha256 = hashlib.sha256(data).hexdigest()
+        else:
+            if len(body.content) > MAX_FILE_BYTES:
+                raise StatementImportError(
+                    f"files larger than {MAX_FILE_BYTES // 1000} KB are not supported"
+                )
+            columns, rows = read_rows(request)
+            sha256 = file_sha256(body.content)
         mapping = {**dict.fromkeys(MAPPING_FIELDS), **(body.mapping or suggest_mapping(columns))}
         validate_mapping(mapping, columns)
-        sha256 = file_sha256(body.content)
         normalized = normalize_rows(request, rows, mapping, symbols(), sha256, now())
         preview_rows = classify(normalized, store.imported_executions())
         document = {
@@ -366,6 +386,8 @@ def register_import_routes(
             "columns": columns,
             "mapping": mapping,
             "timestamp_timezone": body.timestamp_timezone,
+            "file_format": body.file_format,
+            **({"sheets": sheets, "sheet": sheet, "header_row": body.header_row} if sheets else {}),
             "already_imported": store.batch_for_file(sha256) is not None,
             "rows": preview_rows,
             "summary": summarize(preview_rows),

@@ -33,6 +33,22 @@ function readText(file: File): Promise<string> {
   });
 }
 
+/** Reads a chosen workbook as base64 (the data URL without its prefix). */
+function readBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const url = String(reader.result ?? "");
+      resolve(url.slice(url.indexOf(",") + 1));
+    };
+    reader.onerror = () =>
+      reject(reader.error ?? new Error("Could not read the file"));
+    reader.readAsDataURL(file);
+  });
+}
+
+const isWorkbook = (name: string) => name.toLowerCase().endsWith(".xlsx");
+
 interface ImportPanelProps {
   api: MarketApi;
   onImported: () => void;
@@ -55,9 +71,13 @@ function describe(t: Translate, error: unknown): string {
  */
 export function ImportPanel({ api, onImported }: ImportPanelProps) {
   const { t } = useI18n();
-  const [file, setFile] = useState<{ name: string; content: string } | null>(
-    null,
-  );
+  const [file, setFile] = useState<{
+    name: string;
+    content: string;
+    format: "csv" | "xlsx";
+  } | null>(null);
+  const [sheet, setSheet] = useState<string | null>(null);
+  const [headerRow, setHeaderRow] = useState(1);
   const [brokerLabel, setBrokerLabel] = useState("");
   const [timezone, setTimezone] =
     useState<StatementImportRequest["timestamp_timezone"]>("America/New_York");
@@ -80,6 +100,10 @@ export function ImportPanel({ api, onImported }: ImportPanelProps) {
 
   const request = (
     mapping: ImportMapping | null,
+    workbook: { sheet: string | null; headerRow: number } = {
+      sheet,
+      headerRow,
+    },
   ): StatementImportRequest | null =>
     file
       ? {
@@ -89,11 +113,21 @@ export function ImportPanel({ api, onImported }: ImportPanelProps) {
           timestamp_timezone: timezone,
           delimiter,
           mapping,
+          ...(file.format === "xlsx"
+            ? {
+                file_format: "xlsx" as const,
+                sheet: workbook.sheet,
+                header_row: workbook.headerRow,
+              }
+            : {}),
         }
       : null;
 
-  const runPreview = async (mapping: ImportMapping | null) => {
-    const body = request(mapping);
+  const runPreview = async (
+    mapping: ImportMapping | null,
+    workbook?: { sheet: string | null; headerRow: number },
+  ) => {
+    const body = request(mapping, workbook);
     if (!body) return;
     setStatus({ busy: true, error: null, done: null });
     try {
@@ -144,16 +178,25 @@ export function ImportPanel({ api, onImported }: ImportPanelProps) {
           {t("import.file")}
           <input
             type="file"
-            accept=".csv,text/csv"
+            accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             onChange={async (event) => {
               const chosen = event.target.files?.[0];
               setPreview(null);
+              setSheet(null);
+              setHeaderRow(1);
               setStatus({ busy: false, error: null, done: null });
-              setFile(
-                chosen
-                  ? { name: chosen.name, content: await readText(chosen) }
-                  : null,
-              );
+              if (!chosen) {
+                setFile(null);
+                return;
+              }
+              const workbook = isWorkbook(chosen.name);
+              setFile({
+                name: chosen.name,
+                content: workbook
+                  ? await readBase64(chosen)
+                  : await readText(chosen),
+                format: workbook ? "xlsx" : "csv",
+              });
             }}
           />
         </label>
@@ -181,21 +224,65 @@ export function ImportPanel({ api, onImported }: ImportPanelProps) {
             <option value="UTC">UTC</option>
           </select>
         </label>
-        <label>
-          {t("import.delimiter")}
-          <select
-            value={delimiter}
-            onChange={(event) =>
-              setDelimiter(
-                event.target.value as StatementImportRequest["delimiter"],
-              )
-            }
-          >
-            <option value=",">{t("import.comma")}</option>
-            <option value=";">{t("import.semicolon")}</option>
-            <option value={"\t"}>{t("import.tab")}</option>
-          </select>
-        </label>
+        {file?.format === "xlsx" ? (
+          <>
+            <label>
+              {t("import.sheet")}
+              <select
+                value={sheet ?? preview?.sheet ?? ""}
+                disabled={!preview?.sheets}
+                onChange={(event) => {
+                  setSheet(event.target.value);
+                  void runPreview(null, {
+                    sheet: event.target.value,
+                    headerRow,
+                  });
+                }}
+              >
+                {(preview?.sheets ?? []).map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+                {preview?.sheets ? null : (
+                  <option value="">{t("import.firstSheet")}</option>
+                )}
+              </select>
+            </label>
+            <label>
+              {t("import.headerRow")}
+              <input
+                type="number"
+                min={1}
+                max={50}
+                value={headerRow}
+                onChange={(event) => {
+                  // The columns depend on the header row: preview again before committing.
+                  setPreview(null);
+                  setHeaderRow(
+                    Math.min(50, Math.max(1, Number(event.target.value) || 1)),
+                  );
+                }}
+              />
+            </label>
+          </>
+        ) : (
+          <label>
+            {t("import.delimiter")}
+            <select
+              value={delimiter}
+              onChange={(event) =>
+                setDelimiter(
+                  event.target.value as StatementImportRequest["delimiter"],
+                )
+              }
+            >
+              <option value=",">{t("import.comma")}</option>
+              <option value=";">{t("import.semicolon")}</option>
+              <option value={"\t"}>{t("import.tab")}</option>
+            </select>
+          </label>
+        )}
       </div>
       <div className="trade-actions">
         <button
