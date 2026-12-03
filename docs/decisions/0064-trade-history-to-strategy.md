@@ -72,6 +72,7 @@
 - ADR 0011의 개인정보 규칙을 그대로 지킨다. 매핑하지 않은 열은 읽지 않고, 원본 파일은 저장하지 않으며 SHA-256만 남긴다.
 - 셀 서식(날짜·숫자)과 병합 셀은 읽기 규칙을 정하고 시험한다. 증권사별 프리셋(키움·토스·메리츠)은 실제 파일을 받은 뒤에 만든다.
 - 장부: `imported_execution`, `verification_status: statement_imported`(기존과 같다).
+- **구현(1단계, 2026-12-04):** `services/journal/xlsx_import.py`. 표준 라이브러리로 zip·XML을 읽는다(새 의존성 없음, 크기 상한과 DTD 거부). 요청에 `file_format: xlsx`, base64 `content`, `sheet`, `header_row`를 더했고, 미리보기 응답에 `file_format`·`sheets`·`sheet`·`header_row`를 더했다. 읽기 규칙: 시트·머리글 행 선택, 이름 없는 머리글 아래 칸은 읽지 않음, 날짜 서식 → ISO 문자열(초는 서식에 보일 때만), 병합 셀은 왼쪽 위 값으로 채움(머리글→데이터 병합은 거부), 숫자는 유효숫자 15자리, 빈 행 건너뜀, 수식은 저장된 값. 한국어 `매수`/`매도` 계열과 연도 먼저 날짜(`/`, `.`)는 CSV에도 적용된다. 시험: `tests/journal/test_xlsx_import.py`, `apps/desktop/src/ImportPanel.test.tsx`.
 
 #### 3.2 스크린샷 — 로컬 OCR과 화면별 규칙이 주 경로, 행마다 사용자 확인
 

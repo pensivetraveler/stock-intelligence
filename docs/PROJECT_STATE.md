@@ -3879,3 +3879,10 @@
 - **모델 배정 회신(12-04, [회신 #SIW전략-1]):** 스크린샷은 로컬 OCR+화면 템플릿이 주 경로(시각 LLM은 대체), 블로그는 키워드 관문+인용 대조 strict json_schema, 이름 붙이기는 LLM 없음. 평가 전 가설.
 - **사용자 결정(12-04, ADR §8):** 블로그는 네이버 블로그·도서관 경유, 스크린샷 대체는 잘라 낸 표 영역만 승인 뒤 외부 허용, 남의 거래 전략은 연구용만, 최소 표본 30건, 블로그는 처음 20행 행별 확인 뒤 검사 통과 행만 일괄, 단계 순서 기본안 확정, 모델 배정은 평가 뒤 확정하는 가설. ADR을 accepted로 올렸다.
 - **남은 것:** 1단계(엑셀 가져오기) 구현, 2~4단계는 착수 전 승인, 첫 블로그 주소(4단계).
+
+## 2026-12-04 엑셀(.xlsx) 거래내역 가져오기 — ADR 0064 1단계
+
+- **한 일:** 증권사 거래내역 가져오기가 CSV와 함께 .xlsx를 받는다. ADR 0011의 미리보기·매핑·중복 검토·커밋 흐름과 `imported_execution`(statement_imported) 장부를 그대로 쓰고, 파서만 더했다. LLM 없음.
+- **코드:** `services/journal/xlsx_import.py`(표준 라이브러리 zip·XML, 크기 상한·DTD 거부), `services/api/journal_routes.py`(`file_format`·`sheet`·`header_row`), 계약 `import_preview_response`에 선택 필드 4개, `ImportPanel.tsx`(시트·머리글 행 선택). 한국어 매수·매도 낱말과 연도 먼저 날짜는 CSV에도 적용.
+- **검증:** `uv run pytest tests/journal`, 전체 pytest, `vitest`(ImportPanel·Workspace 가져오기), `tsc`, ruff·mypy. 실제 증권사 엑셀 파일로는 미검증(증권사별 프리셋은 실제 파일을 받은 뒤).
+- **남은 것:** 실제 키움·토스·메리츠 엑셀로 확인, 2단계(내 장부로 규칙 추론)는 착수 전 승인.

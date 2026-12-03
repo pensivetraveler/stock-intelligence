@@ -1606,10 +1606,13 @@ const en = {
   "journal.pnl": "{net} USD (gross {gross}, costs {costs})",
 
   // Statement import
-  "import.title": "Import broker statement (CSV)",
+  "import.title": "Import broker statement (CSV or Excel)",
   "import.note":
     "Rows become a separate “statement import” ledger, never merged with manual entries. Only mapped columns are read; the file itself and unmapped columns such as account numbers are not stored.",
-  "import.file": "CSV file",
+  "import.file": "CSV or .xlsx file",
+  "import.sheet": "Sheet",
+  "import.firstSheet": "(first sheet)",
+  "import.headerRow": "Header row",
   "import.broker": "Broker label (a name, not an account number)",
   "import.timezone": "Times without an offset are in",
   "import.eastern": "US Eastern (ET)",
@@ -3903,10 +3906,13 @@ const ko: Record<MessageKey, string> = {
   "recon.reason.no_imported_counterpart": "거래내역서 행 없음",
   "journal.pnl": "{net} USD(총 {gross}, 비용 {costs})",
 
-  "import.title": "증권사 거래내역 가져오기(CSV)",
+  "import.title": "증권사 거래내역 가져오기(CSV·엑셀)",
   "import.note":
     "가져온 행은 별도의 ‘거래내역 가져오기’ 원장이 되며, 수동 기록과 합쳐지지 않습니다. 매핑한 열만 읽고, 파일 자체와 계좌번호 같은 매핑하지 않은 열은 저장하지 않습니다.",
-  "import.file": "CSV 파일",
+  "import.file": "CSV 또는 .xlsx 파일",
+  "import.sheet": "시트",
+  "import.firstSheet": "(첫 시트)",
+  "import.headerRow": "머리글 행",
   "import.broker": "증권사 이름(계좌번호 아님)",
   "import.timezone": "오프셋 없는 시각의 기준",
   "import.eastern": "미 동부(ET)",

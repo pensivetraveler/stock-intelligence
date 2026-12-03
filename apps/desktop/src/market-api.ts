@@ -177,10 +177,16 @@ export type ImportMapping = ImportPreviewResponse["mapping"];
 /** Kiwoom gives a polled ten-level book only; its realtime relay stays Toss's, unshown. */
 export type LiveSource = "toss" | "meritz" | "kiwoom";
 
-/** A broker statement CSV read in the browser; the API never stores the file itself. */
+/**
+ * A broker statement read in the browser; the API never stores the file itself. A CSV
+ * is sent as text; an .xlsx as base64, with the sheet and header row to read (ADR 0064).
+ */
 export interface StatementImportRequest {
   file_name: string;
   content: string;
+  file_format?: "csv" | "xlsx";
+  sheet?: string | null;
+  header_row?: number;
   broker_label: string;
   timestamp_timezone: "America/New_York" | "UTC";
   delimiter: "," | ";" | "\t";

@@ -1755,6 +1755,24 @@
         "timestamp_timezone": {
           "enum": ["America/New_York", "Asia/Seoul", "UTC"]
         },
+        "file_format": {
+          "enum": ["csv", "xlsx"]
+        },
+        "sheets": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "sheet": {
+          "type": "string"
+        },
+        "header_row": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
         "already_imported": {
           "type": "boolean"
         },

@@ -615,6 +615,13 @@ export interface ImportPreviewResponse {
     broker_execution_id: string | null;
   };
   timestamp_timezone: "America/New_York" | "Asia/Seoul" | "UTC";
+  file_format?: "csv" | "xlsx";
+  /**
+   * @minItems 1
+   */
+  sheets?: [string, ...string[]];
+  sheet?: string;
+  header_row?: number;
   already_imported: boolean;
   rows: {
     row_number: number;

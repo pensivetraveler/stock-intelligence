@@ -216,9 +216,9 @@ set -a; source .env; set +a; uv run python -m services.market_data.broker_check 
 - **접근 제한:** 키 API는 이 컴퓨터(127.0.0.1)에서 앱 출처로 온 요청만 받는다. 다른 웹페이지나 다른 호스트 이름으로 온 요청은 403으로 거부한다.
 - **API:** `GET/POST /v1/credentials`, `PATCH/DELETE /v1/credentials/{id}`, `PUT /v1/credentials/{id}/secrets`, `POST /v1/credentials/{id}/move`
 
-### 증권사 거래내역 CSV 가져오기
+### 증권사 거래내역 CSV·엑셀 가져오기
 
-화면 아래쪽 `Import broker statement (CSV)`에서 CSV 파일을 고르고 증권사 이름을 입력한 뒤 `Preview`를 누른다. 가져온 행은 수동 기록·가상 기록과 별도인 세 번째 원장(statement import)이 된다([ADR 0011](docs/decisions/0011-broker-statement-csv-import.md)).
+화면 아래쪽 `Import broker statement (CSV or Excel)`에서 CSV 또는 엑셀(.xlsx) 파일을 고르고 증권사 이름을 입력한 뒤 `Preview`를 누른다. 가져온 행은 수동 기록·가상 기록과 별도인 세 번째 원장(statement import)이 된다([ADR 0011](docs/decisions/0011-broker-statement-csv-import.md)).
 
 - **열 매핑**
   - 헤더 이름으로 열을 자동 추천하고, 화면에서 바꿀 수 있다.
@@ -228,6 +228,7 @@ set -a; source .env; set +a; uv run python -m services.market_data.broker_check 
   - ID 없이 같은 체결로 보이는 행은 "중복 가능"으로 표시한다. 행마다 가져오기·건너뛰기를 직접 정해야 커밋할 수 있으며, 동일한 정상 체결이면 둘 다 남길 수 있다.
   - 같은 파일은 한 번만 가져온다.
 - **시간대:** offset이 없는 시각은 ET 또는 UTC 중 선택한 시간대로 읽는다. ET에서 서머타임 전환으로 존재하지 않거나 모호한 시각은 거부한다.
+- **엑셀(.xlsx)**([ADR 0064](docs/decisions/0064-trade-history-to-strategy.md) §3.1, LLM 없음): 시트와 머리글 행(기본 1)을 고른다. 이름 없는 머리글 아래 칸은 읽지 않는다. 날짜·시각 서식 칸은 ISO 문자열로 바꾸고, 초는 서식에 보일 때만 쓴다(분까지만 보이면 분 정밀도). 병합 셀은 왼쪽 위 값을 범위 전체에 채우고, 머리글에서 데이터로 이어지는 병합은 거부한다. 숫자는 엑셀의 유효숫자 15자리로 맞춘다. 옛 .xls·암호 걸린 파일은 받지 않는다. 한국어 `매수`/`매도`와 `2026/12/04 09:31` 같은 연도 먼저 날짜도 읽는다(CSV 포함).
 - **제한:** 파일당 1 MB·5,000행. 증권사 이름에 6자리 이상 숫자(계좌번호로 보이는 값)는 넣을 수 없다.
 - **API:** `POST /v1/imports/trades/preview`, `POST /v1/imports/trades/commit`, `GET /v1/trades/imported`
 
