@@ -32,6 +32,8 @@ Rules (ADR 0057 §6 "2026-11-23 사용자 결정(대시보드 -258)" and §7 -32
   no trade feed); the trailing high moves on regular-session bars only (ADR 0044).
 - An unfilled buy is cancelled 60 minutes after it was first placed or at the regular
   close (16:00 ET), whichever comes first. A correction does not restart the clock.
+- A gap down that opens under the stop or the trailing line sells with a limit at that
+  bar's open - 2% (2026-12-03 user decision Q2); the runner rounds it to a valid tick.
 - Excluded at stage 3: resting buys and positions stay; no new buy.
 - An entry that a new revision turns to `none`: its unfilled buy is cancelled; a filled
   position stays (2026-12-03 user decision Q3).
@@ -54,8 +56,8 @@ from typing import Any, Literal
 
 from services.screening.price_levels import price_levels
 
-VERSION = "stage6-script-2"
-RULES_VERSION = "adr-0057-stage6-2026-12-03"
+VERSION = "stage6-script-3"
+RULES_VERSION = "adr-0057-stage6-2026-12-03b"
 LABEL = "매수·매도 스크립트(6단계)"
 SCHEMA_VERSION = "0.1"
 
@@ -70,6 +72,9 @@ ENTRIES = ("pullback", "breakout")
 # 2026-12-03 user decision (Q1, "1. 5%"): the breakout limit is the trigger price + 5%.
 # Tick rounding is the runner's job.
 BREAKOUT_LIMIT_OFFSET_PCT = Decimal("5")
+# 2026-12-03 user decision (Q2, "시가−2%"): a gap down that opens under the stop or the
+# trailing line sells at that bar's open x 0.98. Tick rounding is the runner's job.
+GAP_DOWN_EXIT_BELOW_OPEN_PCT = Decimal("2")
 
 NOTE_PROPOSAL = "스크립트는 실행 계획이다. 주문은 7단계 SIW Agent(모의)가 이 문서를 받아 따로 낸다."
 NOTE_EXIT_TIME = (
@@ -122,6 +127,12 @@ def _policy() -> dict[str, Any]:
             "tick_rounding": "runner",
         },
         "on_revision_entry_none": "cancel_unfilled_keep_filled",
+        "gap_down_exit": {
+            "when": "opens_below_stop_or_trailing",
+            "limit_from": "bar_open",
+            "below_pct": _text(GAP_DOWN_EXIT_BELOW_OPEN_PCT),
+            "tick_rounding": "runner",
+        },
         "trailing": {
             "from_high_pct": "8",
             "starts": "after_first_target",

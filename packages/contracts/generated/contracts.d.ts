@@ -12050,6 +12050,15 @@ export interface ScreeningScript {
      * When a new revision turns an entry to none, the runner cancels its unfilled buy and keeps a filled position (2026-12-03 user decision Q3).
      */
     on_revision_entry_none: "cancel_unfilled_keep_filled";
+    /**
+     * A bar that opens under the stop or the trailing line sells with a limit at that bar's open x (1 - below_pct/100); the runner rounds it to a valid tick (2026-12-03 user decision Q2).
+     */
+    gap_down_exit: {
+      when: "opens_below_stop_or_trailing";
+      limit_from: "bar_open";
+      below_pct: NonNegativeDecimalString;
+      tick_rounding: "runner";
+    };
     trailing: {
       from_high_pct: "8";
       starts: "after_first_target";

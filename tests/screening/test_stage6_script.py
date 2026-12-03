@@ -133,6 +133,13 @@ def test_normal_script_has_both_entries_and_the_fixed_policy() -> None:
     }
     # Q3: an entry a new revision turns to none has its unfilled buy cancelled.
     assert policy["on_revision_entry_none"] == "cancel_unfilled_keep_filled"
+    # Q2: a gap down under the stop or trailing line sells at that bar's open - 2%.
+    assert policy["gap_down_exit"] == {
+        "when": "opens_below_stop_or_trailing",
+        "limit_from": "bar_open",
+        "below_pct": "2",
+        "tick_rounding": "runner",
+    }
     assert policy["entries_cancel_each_other"] is False
     assert policy["entry_expiry"]["minutes_after_placed"] == 60
     assert policy["entry_expiry"]["regular_close_et"] == "16:00"
