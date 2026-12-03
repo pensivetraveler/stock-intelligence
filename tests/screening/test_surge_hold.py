@@ -19,11 +19,19 @@ from services.market_data.broker_common import instrument_listing
 from services.market_data.calendar import UsEquityCalendar
 from services.market_data.kiwoom_conditions import Condition, ConditionEvent, ConditionTicker
 from services.market_data.provider import BarsQuery, BarsResult, validate_bars_query
-from services.screening.surge_hold import DailyBar, format_table, hold_windows, session_record
+from services.screening.surge_hold import (
+    FIB_RATIOS,
+    DailyBar,
+    format_table,
+    hold_windows,
+    session_record,
+    window_levels,
+)
 
 CALENDAR = UsEquityCalendar("XNAS")
 CONDITION = Condition("2", "SIW_당일급등주")
 FIXTURE = Path("tests/fixtures/contracts/valid/surge-hold-windows.json")
+SERIES_FIXTURE = Path("tests/fixtures/contracts/valid/surge-hold-series.json")
 # Monday 2026-11-09 (EST): pre-open 09:00Z, regular 14:30Z-21:00Z.
 MONDAY = date(2026, 11, 9)
 
@@ -239,3 +247,84 @@ def test_api_reports_windows_from_the_record(tmp_path: Path) -> None:
     assert "SURGE" in format_table(document)
     # The contract fixture is this document.
     assert json.loads(FIXTURE.read_text(encoding="utf-8")) == document
+
+
+def test_levels_use_the_running_high_and_reach_the_break() -> None:
+    days = sessions(date(2026, 11, 6), 6)
+    found = {
+        day: DailyBar(day, Decimal(low), Decimal(close), Decimal(high))
+        for day, (low, close, high) in zip(
+            days,
+            [
+                ("4.00", "4.10", "4.20"),
+                ("4.20", "6.00", "6.50"),  # D0: L = 4.00, high 6.50
+                ("5.00", "5.50", "7.00"),  # new high 7.00
+                ("4.50", "4.60", "6.00"),  # the high stays 7.00
+                ("3.50", "3.90", "4.40"),  # closes below 4.00: the last day
+                ("3.00", "3.50", "8.00"),  # after the window: not drawn
+            ],
+            strict=True,
+        )
+    }
+    (window,) = hold_windows("SURGE", [days[1]], found, days)
+    levels = window_levels(window, found)
+    assert [level.session_date for level in levels] == days[1:5]
+    assert [level.high for level in levels] == [
+        Decimal(v) for v in ("6.50", "7.00", "7.00", "7.00")
+    ]
+    fib = dict(levels[1].fib)
+    assert fib["0"] == Decimal("7.00") and fib["1"] == Decimal("4.00")
+    assert fib["0.5"] == Decimal("5.500") and fib["0.618"] == Decimal("5.14600")
+    assert tuple(fib) == FIB_RATIOS
+
+
+def test_series_api_gives_one_symbols_levels(tmp_path: Path) -> None:
+    record_monday(tmp_path)
+    now = utc(date(2026, 11, 12), 22).replace(microsecond=5000)
+    values = {
+        date(2026, 11, 6): ("4.00", "4.10", "4.30"),
+        MONDAY: ("4.20", "6.00", "6.40"),
+        date(2026, 11, 10): ("5.00", "5.50", "6.80"),
+        date(2026, 11, 11): ("4.50", "4.60", "5.00"),
+        date(2026, 11, 12): ("4.10", "4.30", "4.70"),
+    }
+
+    def get_bars(query: BarsQuery) -> BarsResult:
+        validate_bars_query(query)
+        result = daily(query.instrument_id, {day: (lo, cl) for day, (lo, cl, _) in values.items()})
+        bars = []
+        for bar in result.bars:
+            day = datetime.fromisoformat(bar["interval_start_utc"].replace("Z", "+00:00")).date()
+            bars.append({**bar, "high": values[day][2]})
+        return BarsResult(tuple(bars), {})
+
+    def listing_for(symbol: str) -> dict[str, Any] | None:
+        if symbol == "NOPE":
+            return None
+        return instrument_listing(symbol, "XNAS", "test", "test-r1", "test")
+
+    app = FastAPI()
+    register_screening_routes(
+        app,
+        store=lambda: None,
+        data_dir=lambda: tmp_path,
+        listing_for=listing_for,
+        get_bars=lambda: get_bars,
+        error_response=_error_response,
+        clock=lambda: now,
+    )
+    with TestClient(app) as client:
+        document = client.get("/v1/screening/surge-hold/series?symbol=surge").json()
+        empty = client.get("/v1/screening/surge-hold/series?symbol=AAPL").json()
+        unknown = client.get("/v1/screening/surge-hold/series?symbol=NOPE")
+    validate_document(document)
+    validate_document(empty)
+    assert unknown.status_code == 422
+    assert empty["windows"] == []
+    (window,) = document["windows"]
+    assert window["d0"] == "2026-11-09" and window["hold_line"] == "4"
+    assert [level["high"] for level in window["levels"]] == ["6.4", "6.8", "6.8", "6.8"]
+    last = window["levels"][-1]
+    assert last["session_date"] == "2026-11-12"
+    assert {item["ratio"]: item["price"] for item in last["fib"]}["0.5"] == "5.4"
+    assert json.loads(SERIES_FIXTURE.read_text(encoding="utf-8")) == document
