@@ -51,4 +51,21 @@ describe("QuotePanel", () => {
     expect(await screen.findByText("3.03")).toBeTruthy();
     expect(screen.queryByText(/No trade yet in this session/)).toBeNull();
   });
+
+  it("says a Kiwoom book has no trade time and is not the full market's depth", async () => {
+    panel(
+      quote({
+        source_id: "kiwoom-us",
+        orderbook: {
+          at_utc: "2026-12-03T15:00:05.250Z",
+          asks: [{ price: "201.53", volume: "30" }],
+          bids: [{ price: "201.42", volume: "32" }],
+        },
+      }),
+    );
+    expect(await screen.findByText(/carries no trade time/)).toBeTruthy();
+    expect(screen.getByText(/not the full market's depth/)).toBeTruthy();
+    expect(screen.queryByText(/No trade yet in this session/)).toBeNull();
+    expect(screen.getByText("201.53")).toBeTruthy();
+  });
 });

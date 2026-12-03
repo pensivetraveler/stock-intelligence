@@ -556,7 +556,8 @@ export function Workspace({
   };
   const [liveSource, setLiveSourceState] = useState<LiveSource>(() => {
     try {
-      return storage?.getItem(LIVE_SOURCE_KEY) === "meritz" ? "meritz" : "toss";
+      const saved = storage?.getItem(LIVE_SOURCE_KEY);
+      return saved === "meritz" || saved === "kiwoom" ? saved : "toss";
     } catch {
       return "toss";
     }
@@ -2345,8 +2346,12 @@ export function Workspace({
                   instrumentId={activeConfig.instrumentId}
                   symbol={activeSymbol}
                   replayOn={replayOn}
-                  live={live[activeSymbol] ?? null}
-                  liveConnected={liveConnected}
+                  live={
+                    liveSource === "kiwoom"
+                      ? null
+                      : (live[activeSymbol] ?? null)
+                  }
+                  liveConnected={liveSource !== "kiwoom" && liveConnected}
                   source={liveSource}
                   onSourceChange={setLiveSource}
                 />
@@ -2383,8 +2388,12 @@ export function Workspace({
                   instrumentId={activeConfig.instrumentId}
                   symbol={activeSymbol}
                   replayOn={replayOn}
-                  live={live[activeSymbol] ?? null}
-                  liveConnected={liveConnected}
+                  live={
+                    liveSource === "kiwoom"
+                      ? null
+                      : (live[activeSymbol] ?? null)
+                  }
+                  liveConnected={liveSource !== "kiwoom" && liveConnected}
                   source={liveSource}
                   onSourceChange={setLiveSource}
                 />

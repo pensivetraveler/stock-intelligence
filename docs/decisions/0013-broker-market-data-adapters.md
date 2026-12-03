@@ -82,3 +82,16 @@ Run with the user's keys, registered on the Keys screen (ADR 0014), for the 2026
 - Mirae Asset publishes an official Open API covering overseas stocks;
 - Meritz reaches general availability (2026-10-26) or adds paging or date parameters to minute bars;
 - a broker publishes rate limits, history depth or storage terms.
+
+## Addendum (2026-12-03): Kiwoom ten-level book in the Live quote panel
+
+- **Request:** the user asked for Kiwoom's 10호가 ("키움 10호가 붙여줘", 2026-12-03) after asking whether multi-level quotes are available.
+- **Decision:**
+  - `GET /v1/market/quote?source=kiwoom` reads `usa20101` (미국주식 현재가 10호가, `POST /api/us/mrkcond`) with the first enabled real-account Kiwoom key. It returns a `market_quote` with `source_id: kiwoom-us`. US listings only (`XNAS`→`ND`, `XNYS`/`ARCX`→`NY`, `XASE`→`NA`); Kiwoom is used only when it is asked for, never as a fallback.
+  - The reply carries no trade time. `bid_tm` is an HH:mm in a zone the spec does not name. So `last` is null and `trades` is empty, the same as a price without a time elsewhere (322). The book's `at_utc` is when the API read it.
+  - Kiwoom signs prices by direction ("+201.53", "-201.41"), so the sign is dropped. Empty levels, and levels with a zero price or size, are left out.
+  - `KiwoomQuoteInfo` may call only `usa20100` and `usa20101`. The API keeps one client per key, so a new token is not issued on each 5-second poll.
+  - The panel offers "키움(10호가)" as a third source. While it is chosen, the Toss realtime relay's trades and book are not overlaid on it, because another source's data must not be shown as Kiwoom's.
+- **Not full depth (Level 2):** which venues the ten levels cover is not documented, and the spec example shows sizes of 1–1,401 shares for NVDA. The panel says this. Venue-by-venue depth would need a paid feed (for example Databento, `DATA_PROVIDER_EVALUATION_v1.5.md`).
+- **Token risk:** a Kiwoom token is valid for one client only (ADR 0029, 3·8005). The condition-search collector uses the same first enabled real key (ADR 0047). While both run, polling Kiwoom quotes can make the two processes reissue each other's token. Each side retries once, but the collector's live record may be interrupted. Pick Kiwoom as the quote source only while it is needed.
+- **Not done:** the `FT` WebSocket (realtime 10호가); a live call with the user's key.
