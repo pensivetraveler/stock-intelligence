@@ -5,6 +5,7 @@ import type { CustomIndicator } from "@siw/contracts/types";
 import { useI18n } from "./i18n";
 import {
   INDICATOR_BY_ID,
+  DATA_INDICATORS,
   INDICATORS,
   type IndicatorCategory,
   type IndicatorDefinition,
@@ -59,6 +60,7 @@ export function IndicatorDialog({
   });
   const shown = [
     ...INDICATORS,
+    ...DATA_INDICATORS,
     ...customDefinitions.map((c) => c.definition),
   ].filter(
     (item) =>

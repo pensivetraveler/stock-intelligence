@@ -105,6 +105,11 @@ import {
   premarketRange,
   splitFactors,
 } from "./premarket-high";
+import {
+  SURGE_HOLD_ID,
+  surgeHoldLevels,
+  type SurgeHoldLevels,
+} from "./surge-hold";
 import { PriceChart, type ChartPriceLevel } from "./PriceChart";
 import { TradeEntry } from "./TradeEntry";
 import { sessionRange, type ChartConfig } from "./workspace-state";
@@ -1116,6 +1121,31 @@ export function ChartPanel({
     instruments.find((item) => item.instrument.instrument_id === instrumentId)
       ?.instrument.symbol ?? instrumentId;
   const indicatorList = config.indicators ?? [];
+  // 시세 유지선·피보나치 (ADR 0057): levels from the API, on US daily charts only.
+  const surgeTicker = (
+    symbol.startsWith("us:") ? (symbol.split(":")[1] ?? "") : symbol
+  ).toUpperCase();
+  const surgeWanted =
+    timeframe === "1d" &&
+    instrumentId.startsWith("us:") &&
+    api.surgeHoldSeries !== undefined &&
+    indicatorList.some((instance) => instance.type === SURGE_HOLD_ID);
+  const [surgeHold, setSurgeHold] = useState<SurgeHoldLevels | undefined>();
+  useEffect(() => {
+    let current = true;
+    setSurgeHold(undefined);
+    if (!surgeWanted || !api.surgeHoldSeries) return;
+    api
+      .surgeHoldSeries(surgeTicker)
+      .then((document) => {
+        if (current) setSurgeHold(surgeHoldLevels(document));
+      })
+      // The indicator then draws nothing; the chart itself is unaffected.
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [api, surgeTicker, surgeWanted]);
   const ohlcv = useMemo<OhlcvBar[]>(() => {
     const shown = toOhlcv(bars ?? []);
     const firstShown = shown[0]?.time ?? Number.POSITIVE_INFINITY;
@@ -1506,6 +1536,7 @@ export function ChartPanel({
           priceDecimals: zoneOf(instrumentId).priceDecimals,
           ends: ohlcvEnds,
           requests: pineData,
+          surgeHold,
         },
         { bars: higher, ends: ohlcvEnds },
       ).map((item) =>
@@ -1528,6 +1559,7 @@ export function ChartPanel({
       config.timeframe,
       pineData,
       symbol,
+      surgeHold,
     ],
   );
   // Chart's own timeframe or a larger one; Python indicators stay on the chart's bars.
