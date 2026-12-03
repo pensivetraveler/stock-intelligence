@@ -3871,6 +3871,15 @@
 - **실제 기록 1회:** 11-20~12-03 D0 339개(유지 261·끝남 49·봉 없음 29). 자세한 수치는 ADR 0057.
 - **351:** 5거래일 지표는 만들지 않았다. 모의 원장에 7단계 무장 기록이 없어 지금 셀 수 있는 날은 0일이다.
 - **배포:** 상주 API(8765)는 병합·재시작 전까지 이 엔드포인트가 없다(재시작은 SIW 운영 인프라 세션).
+- **고침(같은 날, 요청 #surge-hold-1 회신):** 상주 API 배포 뒤 159종목 모두 봉 요청이 `end_utc must not have sub-second precision`으로 실패했다(windows 0). 앱 시계의 밀리초가 봉 요청 끝 시각에 그대로 들어갔다. 로컬 1회 확인은 스크립트가 초 단위로 잘라 보내 드러나지 않았다. 끝 시각을 초로 자르고, 시험의 가짜 봉 함수가 `validate_bars_query`를 거치게 했다.
+
+## 2026-12-04 시세 유지선·피보나치 지표: API 시계열과 차트(ADR 0057, mondash 535)
+
+- **사용자 결정:** 기준 저가 이름 "시세 유지선"(PR #313에서 계약 `hold_line`으로 바꿈). 지표: 양끝 유지선~구간 최고가, 일반 피보나치, 모든 구간·구간 안만, 차트와 백테스트.
+- **추가:** `surge_hold.window_levels`·`surge_hold_series`, `GET /v1/screening/surge-hold/series?symbol=`, 계약 `surge_hold_series`(fixture `surge-hold-series.json`). 데스크톱 `surge-hold.ts`(지표 `surge_hold`, `DATA_INDICATORS`), `market-api.surgeHoldSeries`, `ChartPanel`이 미국 일봉에서 그 지표가 있을 때만 받아 `IndicatorContext.surgeHold`로 넘김.
+- **시험:** `tests/screening/test_surge_hold.py` 8개(누적 고가·되돌림 값·이탈일까지, 종목 시계열 API·계약), `apps/desktop/src/surge-hold.test.ts` 2개. `./scripts/verify.sh` 결과는 PR에 적는다.
+- **확인 못 한 것:** 실제 차트 화면(상주 API 재배포 전이라 새 엔드포인트 없음, 합성 공급자는 일봉 구간이 없음). 백테스트 피연산자는 다음 PR.
+
 
 ## 2026-12-04 매수·매도 내역에서 전략 후보 만들기 — ADR 0064
 
