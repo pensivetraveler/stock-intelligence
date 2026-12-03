@@ -3879,3 +3879,11 @@
 - **추가:** `surge_hold.window_levels`·`surge_hold_series`, `GET /v1/screening/surge-hold/series?symbol=`, 계약 `surge_hold_series`(fixture `surge-hold-series.json`). 데스크톱 `surge-hold.ts`(지표 `surge_hold`, `DATA_INDICATORS`), `market-api.surgeHoldSeries`, `ChartPanel`이 미국 일봉에서 그 지표가 있을 때만 받아 `IndicatorContext.surgeHold`로 넘김.
 - **시험:** `tests/screening/test_surge_hold.py` 8개(누적 고가·되돌림 값·이탈일까지, 종목 시계열 API·계약), `apps/desktop/src/surge-hold.test.ts` 2개. `./scripts/verify.sh` 결과는 PR에 적는다.
 - **확인 못 한 것:** 실제 차트 화면(상주 API 재배포 전이라 새 엔드포인트 없음, 합성 공급자는 일봉 구간이 없음). 백테스트 피연산자는 다음 PR.
+
+## 2026-12-04 매수·매도 내역에서 전략 후보 만들기 — ADR 0064
+
+- **한 일:** 사용자가 정리한 전략 추출 세 갈래 중 빈 곳인 ①(내역 → 전략)을 ADR 0064로 정리했다. 입력은 엑셀·스크린샷·블로그 매매일지 구독이고, 남의 거래는 새 장부로 분리한다. 추론은 확정 봉 스냅숏과 대조 집합으로 스크립트가 규칙 후보를 만든다.
+- **코드:** 없음.
+- **모델 배정 회신(12-04, [회신 #SIW전략-1]):** 스크린샷은 로컬 OCR+화면 템플릿이 주 경로(시각 LLM은 대체), 블로그는 키워드 관문+인용 대조 strict json_schema, 이름 붙이기는 LLM 없음. 평가 전 가설.
+- **사용자 결정(12-04, ADR §8):** 블로그는 네이버 블로그·도서관 경유, 스크린샷 대체는 잘라 낸 표 영역만 승인 뒤 외부 허용, 남의 거래 전략은 연구용만, 최소 표본 30건, 블로그는 처음 20행 행별 확인 뒤 검사 통과 행만 일괄, 단계 순서 기본안 확정, 모델 배정은 평가 뒤 확정하는 가설. ADR을 accepted로 올렸다.
+- **남은 것:** 1단계(엑셀 가져오기) 구현, 2~4단계는 착수 전 승인, 첫 블로그 주소(4단계).
