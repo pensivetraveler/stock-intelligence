@@ -12038,6 +12038,18 @@ export interface ScreeningScript {
      * The runner watches the stop and sends a limit sell (no STOP orders on the paper server).
      */
     stop_execution: "watched_limit";
+    /**
+     * The breakout limit is trigger.price x (1 + offset_pct/100); the runner rounds it to a valid tick (2026-12-03 user decision Q1).
+     */
+    breakout_limit: {
+      from: "trigger_price";
+      offset_pct: NonNegativeDecimalString;
+      tick_rounding: "runner";
+    };
+    /**
+     * When a new revision turns an entry to none, the runner cancels its unfilled buy and keeps a filled position (2026-12-03 user decision Q3).
+     */
+    on_revision_entry_none: "cancel_unfilled_keep_filled";
     trailing: {
       from_high_pct: "8";
       starts: "after_first_target";
@@ -12082,6 +12094,9 @@ export interface ScreeningScript {
        */
       placement: "rest_now" | "on_trigger";
       order_type: "limit";
+      /**
+       * Pullback: the stage 5 buy price. Breakout: trigger.price + policy.breakout_limit.offset_pct, not tick-rounded (the runner rounds).
+       */
       limit_price: null | NonNegativeDecimalString;
       trigger: null | {
         price: NonNegativeDecimalString;
@@ -12367,6 +12382,9 @@ export interface ScreeningScript {
        */
       placement: "rest_now" | "on_trigger";
       order_type: "limit";
+      /**
+       * Pullback: the stage 5 buy price. Breakout: trigger.price + policy.breakout_limit.offset_pct, not tick-rounded (the runner rounds).
+       */
       limit_price: null | NonNegativeDecimalString;
       trigger: null | {
         price: NonNegativeDecimalString;

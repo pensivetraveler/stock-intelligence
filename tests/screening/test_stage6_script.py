@@ -123,8 +123,16 @@ def test_normal_script_has_both_entries_and_the_fixed_policy() -> None:
         "condition": "price_at_or_above",
         "watch_source": "final_1m_bar_high",
     }
-    assert brk["limit_price"] == "5.57"
+    # 2026-12-03 user decision Q1: limit = trigger + 5%, tick rounding left to the runner.
+    assert brk["limit_price"] == "5.8485"
     policy = made["policy"]
+    assert policy["breakout_limit"] == {
+        "from": "trigger_price",
+        "offset_pct": "5",
+        "tick_rounding": "runner",
+    }
+    # Q3: an entry a new revision turns to none has its unfilled buy cancelled.
+    assert policy["on_revision_entry_none"] == "cancel_unfilled_keep_filled"
     assert policy["entries_cancel_each_other"] is False
     assert policy["entry_expiry"]["minutes_after_placed"] == 60
     assert policy["entry_expiry"]["regular_close_et"] == "16:00"
@@ -161,7 +169,8 @@ def test_no_peak_below_means_no_pullback_and_breakout_on_the_day_high() -> None:
     assert pull["limit_price"] is None and pull["quantity"] is None
     brk = made["entries"]["breakout"]
     # No pressure above: the session high 5.40 + 2 ticks.
-    assert brk["limit_price"] == "5.42"
+    assert brk["trigger"]["price"] == "5.42"
+    assert brk["limit_price"] == "5.691"
     assert brk["basis"]["source"] == "day_high"
     assert brk["basis"]["rule"] == "day_high_plus_2_ticks"
     assert brk["stop"]["price"] == "4.96"  # 5.40 x 0.92 = 4.968, down
@@ -175,8 +184,8 @@ def test_below_one_dollar_boundary_ticks() -> None:
     )
     pull, brk = made["entries"]["pullback"], made["entries"]["breakout"]
     assert pull["limit_price"] == "0.9052"  # 0.905 + 2 small ticks
-    assert brk["limit_price"] == "1.01"  # 0.9999 + 0.0001 = 1.00, + 0.01
-    assert brk["trigger"]["price"] == "1.01"
+    assert brk["trigger"]["price"] == "1.01"  # 0.9999 + 0.0001 = 1.00, + 0.01
+    assert brk["limit_price"] == "1.0605"
 
 
 def test_a_buy_price_above_the_budget_gives_zero_shares() -> None:
@@ -245,7 +254,7 @@ def test_no_future_data() -> None:
     # A bar ending after as_of with a higher high must not move the breakout fallback.
     bars = _bars(["5.00"] * 31, ["5.00"] * 29 + ["5.40", "9.00"])
     made = _run(bars=bars, dilution=None, off_exchange=None)
-    assert made["entries"]["breakout"]["limit_price"] == "5.42"
+    assert made["entries"]["breakout"]["trigger"]["price"] == "5.42"
     # A stage 3 verdict judged after as_of is not used.
     late = _run(stage3=_stage3(at=AS_OF + timedelta(minutes=1)))
     assert late["new_buys"]["allowed"] is False

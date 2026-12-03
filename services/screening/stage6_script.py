@@ -12,6 +12,8 @@ Rules (ADR 0057 §6 "2026-11-23 사용자 결정(대시보드 -258)" and §7 -32
   each other. The pullback rests now. The breakout is not a STOP order (the Kiwoom paper
   server refuses STOP and STOP LIMIT with RC4065, ADR 0044): it is a trigger price plus a
   limit intent, and the runner watches the price and sends the limit when it is reached.
+  The limit is the trigger price + 5% (2026-12-03 user decision Q1); the runner rounds it
+  to a valid tick.
 - Exits per entry: first take-profit at buy +25% selling 80% (conservative +12.5%, 90%);
   the rest trails 8% under the high, and the trailing replaces the fixed stop (basis x
   0.92). The stop is watched by the runner and sent as a limit (no broker stop in paper).
@@ -31,6 +33,8 @@ Rules (ADR 0057 §6 "2026-11-23 사용자 결정(대시보드 -258)" and §7 -32
 - An unfilled buy is cancelled 60 minutes after it was first placed or at the regular
   close (16:00 ET), whichever comes first. A correction does not restart the clock.
 - Excluded at stage 3: resting buys and positions stay; no new buy.
+- An entry that a new revision turns to `none`: its unfilled buy is cancelled; a filled
+  position stays (2026-12-03 user decision Q3).
 - Revisions: a changed script is a new document with `revision + 1` pointing at the
   previous one; nothing is overwritten. When the executable part (`fingerprint`) did not
   change, no new revision is made.
@@ -50,8 +54,8 @@ from typing import Any, Literal
 
 from services.screening.price_levels import price_levels
 
-VERSION = "stage6-script-1"
-RULES_VERSION = "adr-0057-stage6-2026-11-23"
+VERSION = "stage6-script-2"
+RULES_VERSION = "adr-0057-stage6-2026-12-03"
 LABEL = "매수·매도 스크립트(6단계)"
 SCHEMA_VERSION = "0.1"
 
@@ -63,6 +67,9 @@ ENTRY_EXPIRY_MINUTES = 60
 MULTI_DAY_MAX_TRADING_DAYS = 5
 EXIT_TIME_CHECK = "stock-intelligence-316"
 ENTRIES = ("pullback", "breakout")
+# 2026-12-03 user decision (Q1, "1. 5%"): the breakout limit is the trigger price + 5%.
+# Tick rounding is the runner's job.
+BREAKOUT_LIMIT_OFFSET_PCT = Decimal("5")
 
 NOTE_PROPOSAL = "스크립트는 실행 계획이다. 주문은 7단계 SIW Agent(모의)가 이 문서를 받아 따로 낸다."
 NOTE_EXIT_TIME = (
@@ -71,8 +78,8 @@ NOTE_EXIT_TIME = (
     "RC4058로 거절)."
 )
 NOTE_BREAKOUT_TRIGGER = (
-    "돌파는 STOP 주문이 아니다: 실행기가 발동 가격 도달을 감시하다 지정가를 낸다"
-    "(키움 모의 STOP 거절 RC4065)."
+    "돌파는 STOP 주문이 아니다: 실행기가 발동 가격 도달을 감시하다 지정가(발동 가격 + 5%, "
+    "호가 반올림은 실행기)를 낸다(키움 모의 STOP 거절 RC4065)."
 )
 
 
@@ -109,6 +116,12 @@ def _policy() -> dict[str, Any]:
             "clock_from": "first_placed",
         },
         "stop_execution": "watched_limit",
+        "breakout_limit": {
+            "from": "trigger_price",
+            "offset_pct": _text(BREAKOUT_LIMIT_OFFSET_PCT),
+            "tick_rounding": "runner",
+        },
+        "on_revision_entry_none": "cancel_unfilled_keep_filled",
         "trailing": {
             "from_high_pct": "8",
             "starts": "after_first_target",
@@ -184,12 +197,14 @@ def _entry(
     notes = list(frame.get("notes") or [])
     trigger = None
     if entry == "breakout":
+        trigger_price = limit
         trigger = {
             "price": buy["price"],
             "condition": "price_at_or_above",
             "watch_source": "final_1m_bar_high",
         }
-        if current is not None and current >= limit:
+        limit = trigger_price * (Decimal(100) + BREAKOUT_LIMIT_OFFSET_PCT) / Decimal(100)
+        if current is not None and current >= trigger_price:
             notes.append("기준 시각 현재가가 이미 발동 가격 이상이다.")
     first_target = _first_target(frame, shares)
     if first_target["planned_trailing_shares"] == 0:

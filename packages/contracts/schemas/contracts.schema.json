@@ -14773,6 +14773,8 @@
             "entries_cancel_each_other",
             "entry_expiry",
             "stop_execution",
+            "breakout_limit",
+            "on_revision_entry_none",
             "trailing",
             "holding"
           ],
@@ -14811,6 +14813,27 @@
             "stop_execution": {
               "const": "watched_limit",
               "description": "The runner watches the stop and sends a limit sell (no STOP orders on the paper server)."
+            },
+            "breakout_limit": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["from", "offset_pct", "tick_rounding"],
+              "description": "The breakout limit is trigger.price x (1 + offset_pct/100); the runner rounds it to a valid tick (2026-12-03 user decision Q1).",
+              "properties": {
+                "from": {
+                  "const": "trigger_price"
+                },
+                "offset_pct": {
+                  "$ref": "#/$defs/NonNegativeDecimalString"
+                },
+                "tick_rounding": {
+                  "const": "runner"
+                }
+              }
+            },
+            "on_revision_entry_none": {
+              "const": "cancel_unfilled_keep_filled",
+              "description": "When a new revision turns an entry to none, the runner cancels its unfilled buy and keeps a filled position (2026-12-03 user decision Q3)."
             },
             "trailing": {
               "type": "object",
@@ -14925,6 +14948,7 @@
                   "const": "limit"
                 },
                 "limit_price": {
+                  "description": "Pullback: the stage 5 buy price. Breakout: trigger.price + policy.breakout_limit.offset_pct, not tick-rounded (the runner rounds).",
                   "oneOf": [
                     {
                       "type": "null"
@@ -15191,6 +15215,7 @@
                   "const": "limit"
                 },
                 "limit_price": {
+                  "description": "Pullback: the stage 5 buy price. Breakout: trigger.price + policy.breakout_limit.offset_pct, not tick-rounded (the runner rounds).",
                   "oneOf": [
                     {
                       "type": "null"
