@@ -3900,3 +3900,9 @@
 - **추가:** `services/backtest/data_indicators.py`(`surge_hold`, 출력 7개, `data_indicators_used`). 규칙 검증 `_data_operand`(params·source·timeframe 없음). `InstrumentInput.data_levels`, `RuleSignals`가 세션 날짜로 시계열을 만들어 `custom_series`에 넣음(`mult`는 빼고 `offset`은 키에 둠). `BacktestRunner(data_levels=…)`: 일봉이 아니면 접수 거절, 로더 없으면 거절. 앱은 `surge_hold.backtest_levels`(첫날 120일 전부터, 기록 시작 2026-11-20, 실행과 같은 가격 조정)로 채움. 데스크톱 규칙 빌더 목록에 `surge_hold`(시간대 칸 숨김).
 - **시험:** `tests/backtest/test_data_indicator_rules.py` 5개(검증, 날짜별 값·offset·mult, 안 불렀을 때 오류, 접수 거절 두 가지, 기록에서 값 만들기), `backtest-model.test.ts` 1개 추가·1개 갱신. `./scripts/verify.sh` 결과는 PR에 적는다.
 - **확인 못 한 것:** 실제 기록으로 백테스트 실행(상주 API 재배포 뒤). 기록이 11-20부터라 지금은 약 2주 치만 값이 있다.
+
+## 2026-12-04 시세 유지선: 구간이 끝나는 날의 편입은 재편입(ADR 0057)
+
+- **계기:** PR #316 배포 뒤 실제 백테스트(`run-df3ae8b4f234`, IMCC·ABTC 11-20~12-03, 검증 전략 `strategy-06742dd33287`)에서 IMCC 이탈 신호가 하루 늦었다. 12-02 10:27 ET 재편입을 새 D0로 봐서 새 시세 유지선(0.5135)이 옛 선(1.08)의 이탈을 가렸다.
+- **사용자 결정:** 구간 유지 중 편입 후 그날 이탈은 "연장 후 종료, 새 D0 없음". 편입 전에 이미 이탈한 경우는 그대로 새 D0.
+- **변경:** `surge_hold.hold_windows`가 끝나는 날의 편입을 그 구간의 재편입으로 둔다. 같은 세션에 두 구간이 겹치는 일이 없어진다. 시험 1개 바꿈.
