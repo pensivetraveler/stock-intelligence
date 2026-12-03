@@ -94,6 +94,7 @@ export type StockIntelligenceWorkstationContractsV01 =
   | BrokerConditionResult
   | ScreeningCandidates
   | ScreeningSessions
+  | SurgeHoldWindows
   | ScreeningCheck
   | ScreeningFlowWatch
   | ScreeningScript
@@ -11873,6 +11874,81 @@ export interface ScreeningSessions {
           "condition" | "manual" | "checks",
           "condition" | "manual" | "checks",
         ];
+  }[];
+}
+/**
+ * 일봉 시세 유지 구간(2026-12-04 사용자 정의, ADR 0057): D0 is a session in which the condition (ADR 0051) added the symbol during regular hours (09:30-16:00 New York); reference_low = min(low of the session before D0, low of D0); the window holds while each later session's regular close is >= reference_low and ends on the first close below it. Re-entries while holding continue the window. Read from the condition record and final daily bars only. Not an order.
+ */
+export interface SurgeHoldWindows {
+  kind: "surge_hold_windows";
+  schema_version: SchemaVersion;
+  definition: {
+    version: string;
+    rule: string;
+    condition_name: string;
+    d0: string;
+    reference_low: string;
+    held: string;
+    calendar_id: string;
+    calendar_version: string;
+  };
+  from_date: string;
+  to_date: string;
+  judged_through: string;
+  generated_at_utc: UtcTimestamp;
+  /**
+   * @maxItems 130
+   */
+  sessions: {
+    session_date: string;
+    record: string | null;
+    regular_entries: number;
+    ambiguous: {
+      symbol: string;
+      seen_at_utc: UtcTimestamp;
+      entered_after_utc: UtcTimestamp;
+    }[];
+    gaps: {
+      from_utc: UtcTimestamp;
+      to_utc: UtcTimestamp;
+      reason: "no_record" | "between_watches" | "not_recording" | "not_pulled";
+    }[];
+  }[];
+  windows: {
+    symbol: string;
+    instrument_id: string;
+    d0: string;
+    first_entry_utc: UtcTimestamp;
+    first_entry_kst: string;
+    first_entry_how: "enter_event" | "list_regular";
+    previous_session: string;
+    low_previous: DecimalString | null;
+    low_d0: DecimalString | null;
+    reference_low: DecimalString | null;
+    status: "holding" | "ended" | "no_bars";
+    end_date: string | null;
+    held_days: number;
+    current_offset: number | null;
+    reentries: string[];
+    days: {
+      session_date: string;
+      offset: number;
+      close: DecimalString | null;
+      held: boolean | null;
+    }[];
+    note: string | null;
+  }[];
+  summary: {
+    d0_count: number;
+    holding: number;
+    ended: number;
+    no_bars: number;
+  };
+  unknown_symbols: string[];
+  bar_failures: {
+    symbol: string;
+    error: string;
+    message: string;
   }[];
 }
 /**

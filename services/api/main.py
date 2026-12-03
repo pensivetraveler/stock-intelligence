@@ -1975,6 +1975,7 @@ def create_app(
         error_response=_error_response,
         clock=clock,
         dilution_service=lambda: DilutionService(dilution_url()),
+        get_daily_bars=lambda: lambda query: adjusted_bars(provider.get(), query, "split_adjusted"),
     )
     # Stage 3 realtime flow (ADR 0057 §3): every candidate's state at the newest closed minute.
     register_screening_flow_routes(

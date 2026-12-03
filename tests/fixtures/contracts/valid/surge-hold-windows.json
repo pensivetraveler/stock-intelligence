@@ -1,0 +1,146 @@
+{
+  "kind": "surge_hold_windows",
+  "schema_version": "0.1",
+  "definition": {
+    "version": "surge-hold-1",
+    "rule": "user-2026-12-04",
+    "condition_name": "SIW_당일급등주",
+    "d0": "regular-hours entry (09:30-16:00 New York)",
+    "reference_low": "min(low of the session before D0, low of D0)",
+    "held": "regular-session close >= reference_low",
+    "calendar_id": "XNAS",
+    "calendar_version": "xnys-regular-2000-01-03-2030-12-31-sha256-2c7e1ffbb903c8b8"
+  },
+  "from_date": "2026-11-09",
+  "to_date": "2026-11-12",
+  "judged_through": "2026-11-12",
+  "generated_at_utc": "2026-11-12T22:00:00.000Z",
+  "sessions": [
+    {
+      "session_date": "2026-11-09",
+      "record": "local:this_mac",
+      "regular_entries": 2,
+      "ambiguous": [
+        {
+          "symbol": "NEWL",
+          "seen_at_utc": "2026-11-09T14:31:00.000Z",
+          "entered_after_utc": "2026-11-09T09:01:00.000Z"
+        }
+      ],
+      "gaps": []
+    },
+    {
+      "session_date": "2026-11-10",
+      "record": "local:this_mac",
+      "regular_entries": 0,
+      "ambiguous": [],
+      "gaps": [
+        {
+          "from_utc": "2026-11-10T14:30:00.000Z",
+          "to_utc": "2026-11-10T21:00:00.000Z",
+          "reason": "not_recording"
+        }
+      ]
+    },
+    {
+      "session_date": "2026-11-11",
+      "record": "local:this_mac",
+      "regular_entries": 0,
+      "ambiguous": [],
+      "gaps": [
+        {
+          "from_utc": "2026-11-11T14:30:00.000Z",
+          "to_utc": "2026-11-11T21:00:00.000Z",
+          "reason": "not_recording"
+        }
+      ]
+    },
+    {
+      "session_date": "2026-11-12",
+      "record": "local:this_mac",
+      "regular_entries": 0,
+      "ambiguous": [],
+      "gaps": [
+        {
+          "from_utc": "2026-11-12T14:30:00.000Z",
+          "to_utc": "2026-11-12T21:00:00.000Z",
+          "reason": "not_recording"
+        }
+      ]
+    }
+  ],
+  "windows": [
+    {
+      "symbol": "LATE",
+      "instrument_id": "us:late:xnas:2026",
+      "d0": "2026-11-09",
+      "first_entry_utc": "2026-11-09T15:01:00.000Z",
+      "first_entry_kst": "2026-11-10 00:01",
+      "first_entry_how": "list_regular",
+      "previous_session": "2026-11-06",
+      "low_previous": "10",
+      "low_d0": "10.5",
+      "reference_low": "10",
+      "status": "ended",
+      "end_date": "2026-11-10",
+      "held_days": 0,
+      "current_offset": null,
+      "reentries": [],
+      "days": [
+        {
+          "session_date": "2026-11-10",
+          "offset": 1,
+          "close": "9.5",
+          "held": false
+        }
+      ],
+      "note": null
+    },
+    {
+      "symbol": "SURGE",
+      "instrument_id": "us:surge:xnas:2026",
+      "d0": "2026-11-09",
+      "first_entry_utc": "2026-11-09T15:00:00.000Z",
+      "first_entry_kst": "2026-11-10 00:00",
+      "first_entry_how": "enter_event",
+      "previous_session": "2026-11-06",
+      "low_previous": "4",
+      "low_d0": "4.2",
+      "reference_low": "4",
+      "status": "holding",
+      "end_date": null,
+      "held_days": 3,
+      "current_offset": 3,
+      "reentries": [],
+      "days": [
+        {
+          "session_date": "2026-11-10",
+          "offset": 1,
+          "close": "5.5",
+          "held": true
+        },
+        {
+          "session_date": "2026-11-11",
+          "offset": 2,
+          "close": "4.6",
+          "held": true
+        },
+        {
+          "session_date": "2026-11-12",
+          "offset": 3,
+          "close": "4.3",
+          "held": true
+        }
+      ],
+      "note": null
+    }
+  ],
+  "summary": {
+    "d0_count": 2,
+    "holding": 1,
+    "ended": 1,
+    "no_bars": 0
+  },
+  "unknown_symbols": [],
+  "bar_failures": []
+}

@@ -283,6 +283,9 @@
       "$ref": "#/$defs/ScreeningSessions"
     },
     {
+      "$ref": "#/$defs/SurgeHoldWindows"
+    },
+    {
       "$ref": "#/$defs/ScreeningCheck"
     },
     {
@@ -12848,6 +12851,375 @@
                 "items": {
                   "enum": ["condition", "manual", "checks"]
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "SurgeHoldWindows": {
+      "description": "일봉 시세 유지 구간(2026-12-04 사용자 정의, ADR 0057): D0 is a session in which the condition (ADR 0051) added the symbol during regular hours (09:30-16:00 New York); reference_low = min(low of the session before D0, low of D0); the window holds while each later session's regular close is >= reference_low and ends on the first close below it. Re-entries while holding continue the window. Read from the condition record and final daily bars only. Not an order.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "schema_version",
+        "definition",
+        "from_date",
+        "to_date",
+        "judged_through",
+        "generated_at_utc",
+        "sessions",
+        "windows",
+        "summary",
+        "unknown_symbols",
+        "bar_failures"
+      ],
+      "properties": {
+        "kind": {
+          "const": "surge_hold_windows"
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "definition": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "version",
+            "rule",
+            "condition_name",
+            "d0",
+            "reference_low",
+            "held",
+            "calendar_id",
+            "calendar_version"
+          ],
+          "properties": {
+            "version": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "rule": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "condition_name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "d0": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "reference_low": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "held": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "calendar_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "calendar_version": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        },
+        "from_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "to_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "judged_through": {
+          "type": "string",
+          "format": "date"
+        },
+        "generated_at_utc": {
+          "$ref": "#/$defs/UtcTimestamp"
+        },
+        "sessions": {
+          "type": "array",
+          "maxItems": 130,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "session_date",
+              "record",
+              "regular_entries",
+              "ambiguous",
+              "gaps"
+            ],
+            "properties": {
+              "session_date": {
+                "type": "string",
+                "format": "date"
+              },
+              "record": {
+                "type": ["string", "null"],
+                "maxLength": 100
+              },
+              "regular_entries": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "ambiguous": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["symbol", "seen_at_utc", "entered_after_utc"],
+                  "properties": {
+                    "symbol": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 12
+                    },
+                    "seen_at_utc": {
+                      "$ref": "#/$defs/UtcTimestamp"
+                    },
+                    "entered_after_utc": {
+                      "$ref": "#/$defs/UtcTimestamp"
+                    }
+                  }
+                }
+              },
+              "gaps": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["from_utc", "to_utc", "reason"],
+                  "properties": {
+                    "from_utc": {
+                      "$ref": "#/$defs/UtcTimestamp"
+                    },
+                    "to_utc": {
+                      "$ref": "#/$defs/UtcTimestamp"
+                    },
+                    "reason": {
+                      "enum": [
+                        "no_record",
+                        "between_watches",
+                        "not_recording",
+                        "not_pulled"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "windows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "symbol",
+              "instrument_id",
+              "d0",
+              "first_entry_utc",
+              "first_entry_kst",
+              "first_entry_how",
+              "previous_session",
+              "low_previous",
+              "low_d0",
+              "reference_low",
+              "status",
+              "end_date",
+              "held_days",
+              "current_offset",
+              "reentries",
+              "days",
+              "note"
+            ],
+            "properties": {
+              "symbol": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 12
+              },
+              "instrument_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "d0": {
+                "type": "string",
+                "format": "date"
+              },
+              "first_entry_utc": {
+                "$ref": "#/$defs/UtcTimestamp"
+              },
+              "first_entry_kst": {
+                "type": "string",
+                "maxLength": 20
+              },
+              "first_entry_how": {
+                "enum": ["enter_event", "list_regular"]
+              },
+              "previous_session": {
+                "type": "string",
+                "format": "date"
+              },
+              "low_previous": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DecimalString"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "low_d0": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DecimalString"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "reference_low": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DecimalString"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "status": {
+                "enum": ["holding", "ended", "no_bars"]
+              },
+              "end_date": {
+                "type": ["string", "null"],
+                "format": "date"
+              },
+              "held_days": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "current_offset": {
+                "type": ["integer", "null"],
+                "minimum": 0
+              },
+              "reentries": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "date"
+                }
+              },
+              "days": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["session_date", "offset", "close", "held"],
+                  "properties": {
+                    "session_date": {
+                      "type": "string",
+                      "format": "date"
+                    },
+                    "offset": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "close": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/DecimalString"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "held": {
+                      "type": ["boolean", "null"]
+                    }
+                  }
+                }
+              },
+              "note": {
+                "type": ["string", "null"],
+                "maxLength": 300
+              }
+            }
+          }
+        },
+        "summary": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["d0_count", "holding", "ended", "no_bars"],
+          "properties": {
+            "d0_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "holding": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "ended": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "no_bars": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "unknown_symbols": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 12
+          }
+        },
+        "bar_failures": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["symbol", "error", "message"],
+            "properties": {
+              "symbol": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 12
+              },
+              "error": {
+                "type": "string",
+                "maxLength": 100
+              },
+              "message": {
+                "type": "string",
+                "maxLength": 2000
               }
             }
           }
