@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
@@ -708,11 +708,43 @@ INDICATORS.update(
 )
 
 
+# Prices an indicator can read instead of the close (the chart's "Source", ADR 0039).
+SOURCES = ("close", "open", "high", "low", "hl2", "hlc3", "ohlc4")
+
+# The indicators that take a source: those reading closes only, as on the chart
+# (`sourceInput` in indicators.ts). Indicators reading highs, lows or volume take none,
+# since replacing their close would change their meaning.
+SOURCE_INDICATORS = frozenset(
+    ("sma", "ema", "wma", "hma", "bb", "env", "rsi", "macd", "stochrsi", "mom", "roc", "bbw",
+     "bbpb")
+)  # fmt: skip
+
+
+def _source_price(bar: Bar, source: str) -> float:
+    if source == "hl2":
+        return (bar.high + bar.low) / 2
+    if source == "hlc3":
+        return (bar.high + bar.low + bar.close) / 3
+    if source == "ohlc4":
+        return (bar.open + bar.high + bar.low + bar.close) / 4
+    return float(getattr(bar, source))
+
+
+def with_source(bars: Sequence[Bar], source: str) -> Sequence[Bar]:
+    """The bars with each close replaced by the source price, like the chart's."""
+    if source not in SOURCES:
+        raise ValueError(f"source must be one of {', '.join(SOURCES)}")
+    if source == "close":
+        return bars
+    return [replace(bar, close=_source_price(bar, source)) for bar in bars]
+
+
 def compute(
     indicator_id: str,
     bars: Sequence[Bar],
     params: dict[str, float] | None = None,
     time_zone: str = "America/New_York",
+    source: str = "close",
 ) -> dict[str, Series]:
     spec = INDICATORS.get(indicator_id)
     if spec is None:
@@ -721,4 +753,6 @@ def compute(
     unknown = set(merged) - set(spec.params)
     if unknown:
         raise ValueError(f"{indicator_id} does not take {', '.join(sorted(unknown))}")
-    return spec.compute(bars, merged, time_zone)
+    if source != "close" and indicator_id not in SOURCE_INDICATORS:
+        raise ValueError(f"{indicator_id} takes no source: it reads more than the close")
+    return spec.compute(with_source(bars, source), merged, time_zone)

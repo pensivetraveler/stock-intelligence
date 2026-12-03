@@ -395,3 +395,41 @@ def test_paper_signals_match_the_backtest_bar_by_bar() -> None:
             paper.append((at.isoformat().replace("+00:00", "Z"), signal["side"]))
             holding = signal["side"] == "buy"
     assert paper == filled
+
+
+# --- indicator source (ADR 0039) ------------------------------------------------------
+
+
+def test_an_indicator_source_reads_that_price_instead_of_the_close() -> None:
+    sma = {"indicator": "sma", "params": {"length": 1}, "output": "value"}
+    clean = validate_definition(
+        {**CROSS, "entry": {"op": "gt", "left": {**sma, "source": "high"}, "right": CLOSE}}
+    )
+    assert clean["entry"]["left"]["source"] == "high"
+    data = bars([(10.0, 12.0, 9.0, 11.0), (10.0, 10.0, 9.0, 10.0)])
+    evaluator = RuleEvaluator(clean, _indicator_bars(data), TZ)
+    # SMA(1) of the high: above the close only on the bar whose high is above it.
+    assert [evaluator.holds(clean["entry"], i) for i in range(2)] == [True, False]
+
+
+def test_the_close_source_is_left_out_so_older_definitions_keep_their_fingerprint() -> None:
+    sma = {"indicator": "sma", "params": {"length": 3}, "output": "value"}
+    plain = validate_definition({**CROSS, "entry": {"op": "gt", "left": sma, "right": CLOSE}})
+    explicit = validate_definition(
+        {**CROSS, "entry": {"op": "gt", "left": {**sma, "source": "close"}, "right": CLOSE}}
+    )
+    assert "source" not in explicit["entry"]["left"]
+    assert fingerprint(explicit) == fingerprint(plain)
+
+
+@pytest.mark.parametrize(
+    ("operand", "message"),
+    [
+        ({"indicator": "atr", "source": "hl2"}, "takes no source"),
+        ({"indicator": "sma", "source": "vwap"}, "source must be one of"),
+        ({"price": "close", "source": "hl2"}, "an operand must be"),
+    ],
+)
+def test_bad_sources_are_refused(operand: dict[str, Any], message: str) -> None:
+    with pytest.raises(StrategyError, match=message):
+        validate_definition({**CROSS, "entry": {"op": "gt", "left": operand, "right": CLOSE}})

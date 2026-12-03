@@ -4,7 +4,9 @@
 (its id and settings) and the expected outputs. The outputs come from
 `services/backtest/indicators.py`; `apps/desktop/src/indicators.ts` must reproduce them
 (tolerance 1e-9, ADR 0021). This script keeps the bars and the cases, recomputes every
-output and adds a default-settings case for any engine indicator the fixture lacks.
+output and adds a default-settings case for any engine indicator the fixture lacks. A
+case may name a `source` (ADR 0039); `source_indicators` lists the indicators that take
+one, which the chart's `sourceInput` must match.
 
 After adding or changing an indicator in both files:
 
@@ -24,7 +26,12 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from services.backtest.indicators import INDICATORS, Bar, compute  # noqa: E402
+from services.backtest.indicators import (  # noqa: E402
+    INDICATORS,
+    SOURCE_INDICATORS,
+    Bar,
+    compute,
+)
 
 FIXTURE = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "indicators" / "parity.json"
 
@@ -34,7 +41,12 @@ def build(fixture: dict[str, Any]) -> dict[str, Any]:
     bars = [Bar(**bar) for bar in fixture["bars"]]
     # Keep each case's output order so a rebuild only changes what changed.
     cases = [
-        {"id": case["id"], "params": case["params"], "outputs": dict.fromkeys(case["outputs"])}
+        {
+            "id": case["id"],
+            "params": case["params"],
+            **({"source": case["source"]} if "source" in case else {}),
+            "outputs": dict.fromkeys(case["outputs"]),
+        }
         for case in fixture["cases"]
     ]
     known = {case["id"] for case in cases}
@@ -43,11 +55,12 @@ def build(fixture: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(f"fixture cases for unknown indicators: {', '.join(sorted(unknown))}")
     cases += [{"id": name, "params": {}, "outputs": {}} for name in INDICATORS if name not in known]
     for case in cases:
-        outputs = compute(case["id"], bars, case["params"], fixture["time_zone"])
+        source = case.get("source", "close")
+        outputs = compute(case["id"], bars, case["params"], fixture["time_zone"], source)
         order = [key for key in case["outputs"] if key in outputs]
         order += [key for key in INDICATORS[case["id"]].outputs if key not in order]
         case["outputs"] = {key: outputs[key] for key in order}
-    return {**fixture, "cases": cases}
+    return {**fixture, "source_indicators": sorted(SOURCE_INDICATORS), "cases": cases}
 
 
 def main(argv: list[str]) -> int:

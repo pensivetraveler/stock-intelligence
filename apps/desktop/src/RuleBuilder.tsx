@@ -18,6 +18,7 @@ import {
   type TrailingMode,
 } from "./backtest-model";
 import { useI18n, type MessageKey } from "./i18n";
+import { PRICE_SOURCES, type PriceSource } from "./indicators";
 
 function OperandEditor({
   operand,
@@ -68,6 +69,26 @@ function OperandEditor({
               </option>
             ))}
           </select>
+          {backtestIndicator(operand.indicator).sourceInput ? (
+            <select
+              aria-label={t("bt.source", { side: label })}
+              title={t("ind.source")}
+              value={operand.source ?? "close"}
+              onChange={(event) => {
+                const value = event.target.value as PriceSource;
+                const next = { ...operand };
+                if (value === "close") delete next.source;
+                else next.source = value;
+                onChange(next);
+              }}
+            >
+              {PRICE_SOURCES.map((source) => (
+                <option key={source} value={source}>
+                  {t(`ind.source.${source}`)}
+                </option>
+              ))}
+            </select>
+          ) : null}
           {backtestIndicator(operand.indicator).inputs.map((input) => (
             <input
               key={input.key}
