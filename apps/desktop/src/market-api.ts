@@ -174,7 +174,8 @@ export interface MarketApi {
 export type ImportMapping = ImportPreviewResponse["mapping"];
 
 /** Which broker serves live quotes and the realtime relay; never mixed. */
-export type LiveSource = "toss" | "meritz";
+/** Kiwoom gives a polled ten-level book only; its realtime relay stays Toss's, unshown. */
+export type LiveSource = "toss" | "meritz" | "kiwoom";
 
 /** A broker statement CSV read in the browser; the API never stores the file itself. */
 export interface StatementImportRequest {

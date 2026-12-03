@@ -100,6 +100,8 @@ from services.market_data.kiwoom_account import sync_executions as kiwoom_sync
 from services.market_data.kiwoom_account import sync_fees as kiwoom_sync_fees
 from services.market_data.kiwoom_conditions import ConditionNotFoundError
 from services.market_data.kiwoom_conditions import Connect as KiwoomConditionConnect
+from services.market_data.kiwoom_quotes import KiwoomQuoteInfo
+from services.market_data.kiwoom_quotes import market_quote as kiwoom_quote
 from services.market_data.locations import market_data_dir_from_env
 from services.market_data.market_router import MarketRouter
 from services.market_data.meritz import market_quote as meritz_quote
@@ -1266,6 +1268,19 @@ def create_app(
             return _error_response(request, 502, "provider_data_invalid", str(exc))
         return JSONResponse(content=document, headers={"Cache-Control": "no-store"})
 
+    kiwoom_quoters: dict[str, KiwoomQuoteInfo] = {}
+
+    def kiwoom_quoter(session: KiwoomAccountSession) -> KiwoomQuoteInfo:
+        """One quote client per key, reusing that key's token (a new token replaces the
+        one another client holds, ADR 0029)."""
+        quoter = kiwoom_quoters.get(session.key_ref)
+        if quoter is None:
+            quoter = KiwoomQuoteInfo(
+                session.access_token, "demo" if session.environment == "demo" else "real"
+            )
+            kiwoom_quoters[session.key_ref] = quoter
+        return quoter
+
     def symbol_of(instrument_id: str) -> str | None:
         parsed = parse_instrument(instrument_id)
         if parsed is not None:
@@ -1674,14 +1689,28 @@ def create_app(
     def market_quote_endpoint(
         request: Request,
         instrument_id: Annotated[str, Query(min_length=1, max_length=200)],
-        quote_source: Annotated[Literal["toss", "meritz"] | None, Query(alias="source")] = None,
+        quote_source: Annotated[
+            Literal["toss", "meritz", "kiwoom"] | None, Query(alias="source")
+        ] = None,
     ) -> Response:
         """Last price, order book, recent trades and price limits, read live from Toss, or
-        from Meritz (US listings) when asked or when no Toss key is registered."""
+        from Meritz (US listings) when asked or when no Toss key is registered. Kiwoom (US
+        listings, only when asked) gives the ten-level book alone (ADR 0013)."""
         symbol = symbol_of(instrument_id)
         if symbol is None:
             return _error_response(
                 request, 404, "instrument_not_found", "instrument is not a listed equity ID"
+            )
+        if quote_source == "kiwoom":
+            if market_of(instrument_id) != "US":
+                return _error_response(
+                    request, 422, "invalid_market_data_query", "Kiwoom quotes US listings only"
+                )
+            return broker_read(
+                request,
+                kiwoom,
+                "Kiwoom",
+                lambda found: kiwoom_quote(kiwoom_quoter(found).orderbook, instrument_id, clock),
             )
         try:
             session = toss() if quote_source != "meritz" else None

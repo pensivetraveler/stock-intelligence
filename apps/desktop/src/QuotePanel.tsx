@@ -152,6 +152,7 @@ export function QuotePanel({
             >
               <option value="toss">{t("quote.sourceToss")}</option>
               <option value="meritz">{t("quote.sourceMeritz")}</option>
+              <option value="kiwoom">{t("quote.sourceKiwoom")}</option>
             </select>
           </label>
         ) : null}
@@ -164,12 +165,20 @@ export function QuotePanel({
               provider: t(
                 source === "meritz"
                   ? "parts.provider.meritz"
-                  : "parts.provider.toss",
+                  : source === "kiwoom"
+                    ? "parts.provider.kiwoom"
+                    : "parts.provider.toss",
               ),
             })}
             onOpenKeys={onOpenKeys}
           >
-            {t(source === "meritz" ? "quote.noMeritzKey" : "quote.noKey")}
+            {t(
+              source === "meritz"
+                ? "quote.noMeritzKey"
+                : source === "kiwoom"
+                  ? "quote.noKiwoomKey"
+                  : "quote.noKey",
+            )}
           </Notice>
         ) : (
           <Notice tone="fail" title={t("parts.failed")}>
@@ -194,7 +203,13 @@ export function QuotePanel({
             </small>
           </p>
           {!last && trades.length === 0 ? (
-            <p className="workspace-note">{t("quote.noTrade")}</p>
+            <p className="workspace-note">
+              {t(
+                quote.source_id.startsWith("kiwoom")
+                  ? "quote.kiwoomBookOnly"
+                  : "quote.noTrade",
+              )}
+            </p>
           ) : null}
           {quote.price_limits ? (
             <p className="workspace-note">
@@ -256,7 +271,9 @@ export function QuotePanel({
             {t(
               quote.source_id.startsWith("meritz")
                 ? "quote.sourceMeritzLine"
-                : "quote.source",
+                : quote.source_id.startsWith("kiwoom")
+                  ? "quote.sourceKiwoomLine"
+                  : "quote.source",
               {
                 source: quote.source_id,
                 time: at(quote.observed_at_utc),

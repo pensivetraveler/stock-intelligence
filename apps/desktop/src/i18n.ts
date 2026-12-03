@@ -1269,6 +1269,11 @@ const en = {
   "quote.sourcePick": "Source",
   "quote.sourceToss": "Toss",
   "quote.sourceMeritz": "Meritz",
+  "quote.sourceKiwoom": "Kiwoom (10-level book)",
+  "quote.noKiwoomKey":
+    "Kiwoom quotes need an enabled real-account Kiwoom key on the Keys screen.",
+  "quote.kiwoomBookOnly":
+    "Kiwoom's 10-level book carries no trade time, so no last price or trades are shown from it.",
   "quote.noMeritzKey":
     "Meritz quotes need an enabled real-account Meritz key (with its MAC address) on the Keys screen.",
   "quote.replay": "Live quotes pause during replay, which shows the past.",
@@ -1288,6 +1293,8 @@ const en = {
     "Source {source} (Toss quotes US stocks from some venues only, not the full market) · read {time}, refreshed every 5 seconds",
   "quote.sourceMeritzLine":
     "Source {source} (Meritz; the order book carries no time, so its time is when it was read) · read {time}, refreshed every 5 seconds",
+  "quote.sourceKiwoomLine":
+    "Source {source} (Kiwoom 10-level book; which venues it covers is not documented, so it is not the full market's depth; its time is when it was read) · read {time}, refreshed every 5 seconds",
   "panel.keys": "API keys",
   "ws.menu": "Workspace: {name}",
   "status.label": "Status",
@@ -3567,6 +3574,11 @@ const ko: Record<MessageKey, string> = {
   "quote.sourcePick": "출처",
   "quote.sourceToss": "토스",
   "quote.sourceMeritz": "메리츠",
+  "quote.sourceKiwoom": "키움(10호가)",
+  "quote.noKiwoomKey":
+    "키움 시세는 키 화면에 사용 중인 실전 키움 키가 있어야 합니다.",
+  "quote.kiwoomBookOnly":
+    "키움 10호가 응답에는 체결 시각이 없어 현재가와 최근 체결을 보이지 않습니다.",
   "quote.noMeritzKey":
     "메리츠 시세는 키 화면에 사용 중인 실전 메리츠 키(MAC 주소 포함)가 있어야 합니다.",
   "quote.replay": "리플레이는 과거를 보여주므로 실시간 시세를 멈춥니다.",
@@ -3586,6 +3598,8 @@ const ko: Record<MessageKey, string> = {
     "출처 {source}(토스는 미국 주식을 일부 거래소 기준으로 제공하며 전체 시장 기준이 아님) · {time} 조회, 5초마다 갱신",
   "quote.sourceMeritzLine":
     "출처 {source}(메리츠. 호가에는 시각이 없어 조회한 시각을 씁니다) · {time} 조회, 5초마다 갱신",
+  "quote.sourceKiwoomLine":
+    "출처 {source}(키움 10호가. 어느 거래소를 모은 값인지 문서에 없어 전체 시장 깊이가 아님. 시각은 조회한 시각) · {time} 조회, 5초마다 갱신",
   "panel.keys": "API 키 관리",
   "ws.menu": "워크스페이스: {name}",
   "status.label": "상태",
