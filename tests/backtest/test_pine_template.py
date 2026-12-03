@@ -101,3 +101,23 @@ def test_the_api_returns_the_template(setup: Any) -> None:  # noqa: F811
     assert found["version"] == saved["version"] and found["unsupported"] == []
     assert "ta.highest(high, 20)" in found["source"]
     assert client.get("/v1/backtests/strategies/nope/pine").status_code == 404
+
+
+def test_an_indicator_source_replaces_the_close_in_pine() -> None:
+    definition = validate_definition(
+        {
+            "type": "rules",
+            "entry": {"all": [
+                {"op": "lt", "left": {"indicator": "rsi", "source": "hl2"}, "right": {"value": 30}},
+                {"op": "gt", "left": {"price": "close"},
+                 "right": {"indicator": "bb", "source": "ohlc4", "output": "upper"}},
+            ]},
+            "exit": None,
+            "sizing": {"mode": "fixed_shares", "value": "1"},
+        }
+    )  # fmt: skip
+    result = to_pine(definition, "x")
+    assert result["unsupported"] == []
+    assert "ta.rsi(hl2, 14)" in result["source"]
+    assert "ta.sma(ohlc4, 20)" in result["source"]
+    assert "ta.stdev(ohlc4, 20)" in result["source"]

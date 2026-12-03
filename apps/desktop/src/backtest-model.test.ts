@@ -224,6 +224,38 @@ describe("rule builder model", () => {
     expect(rulesDefinition(rulesDraftOf(percentTrail)!)).toEqual(percentTrail);
   });
 
+  it("keeps an indicator source through the form and leaves the close out", () => {
+    const definition = {
+      type: "rules",
+      entry: {
+        op: "lt",
+        left: {
+          indicator: "rsi",
+          params: { length: 14 },
+          output: "value",
+          source: "hl2",
+        },
+        right: { value: "30" },
+      },
+      exit: null,
+      stop_loss_pct: null,
+      take_profit_pct: null,
+      sizing: { mode: "percent_equity", value: "20" },
+      max_positions: 5,
+    };
+    expect(rulesDefinition(rulesDraftOf(definition)!)).toEqual(definition);
+    const close = {
+      ...definition,
+      entry: {
+        ...definition.entry,
+        left: { ...definition.entry.left, source: "close" },
+      },
+    };
+    expect(
+      (rulesDefinition(rulesDraftOf(close)!).entry as { left: object }).left,
+    ).not.toHaveProperty("source");
+  });
+
   it("leaves the new fields out of a strategy that does not use them", () => {
     const definition = rulesDefinition(defaultRulesDraft());
     expect(definition).not.toHaveProperty("stop_loss_atr");

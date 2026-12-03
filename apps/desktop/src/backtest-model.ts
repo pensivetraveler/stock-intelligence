@@ -11,7 +11,9 @@ import type { Language } from "./i18n";
 import {
   INDICATOR_BY_ID,
   INDICATORS,
+  PRICE_SOURCES,
   type IndicatorDefinition,
+  type PriceSource,
 } from "./indicators";
 
 /**
@@ -83,6 +85,8 @@ export type OperandDraft =
       indicator: string;
       params: Record<string, number>;
       output: string;
+      /** The price read instead of the close (ADR 0039); absent means the close. */
+      source?: PriceSource;
       /** This many bars back; absent means the current bar. */
       offset?: number;
       /** A fixed multiple of the value ("1.3" x the average volume); absent means 1. */
@@ -214,6 +218,10 @@ function operandJson(operand: OperandDraft): Record<string, unknown> {
       indicator: operand.indicator,
       params: operand.params,
       output: operand.output,
+      // The close is left out, so saved strategies keep their fingerprints.
+      ...(operand.source && operand.source !== "close"
+        ? { source: operand.source }
+        : {}),
       ...back,
       ...scaled,
     };
@@ -323,6 +331,10 @@ function operandDraft(value: unknown): OperandDraft | null {
       ...base,
       params: { ...base.params, ...(item.params as Record<string, number>) },
       output: typeof item.output === "string" ? item.output : base.output,
+      ...((PRICE_SOURCES as readonly unknown[]).includes(item.source) &&
+      item.source !== "close"
+        ? { source: item.source as PriceSource }
+        : {}),
       ...back,
     };
   }

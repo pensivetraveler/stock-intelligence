@@ -8,7 +8,15 @@ from pathlib import Path
 import pytest
 
 from scripts.indicator_parity_fixture import build
-from services.backtest.indicators import INDICATORS, Bar, compute, ema, sma
+from services.backtest.indicators import (
+    INDICATORS,
+    SOURCE_INDICATORS,
+    Bar,
+    compute,
+    ema,
+    sma,
+    with_source,
+)
 
 FIXTURE = json.loads(
     (Path(__file__).parents[1] / "fixtures" / "indicators" / "parity.json").read_text()
@@ -16,9 +24,14 @@ FIXTURE = json.loads(
 BARS = [Bar(**bar) for bar in FIXTURE["bars"]]
 
 
-@pytest.mark.parametrize("case", FIXTURE["cases"], ids=lambda case: case["id"])
+@pytest.mark.parametrize(
+    "case",
+    FIXTURE["cases"],
+    ids=lambda case: "-".join(filter(None, [case["id"], case.get("source")])),
+)
 def test_reproduces_the_shared_parity_fixture(case: dict) -> None:
-    outputs = compute(case["id"], BARS, case["params"], FIXTURE["time_zone"])
+    source = case.get("source", "close")
+    outputs = compute(case["id"], BARS, case["params"], FIXTURE["time_zone"], source)
     assert set(outputs) == set(case["outputs"])
     for key, expected in case["outputs"].items():
         for actual, value in zip(outputs[key], expected, strict=True):
@@ -29,6 +42,29 @@ def test_reproduces_the_shared_parity_fixture(case: dict) -> None:
 
 def test_the_fixture_covers_every_indicator() -> None:
     assert {case["id"] for case in FIXTURE["cases"]} == set(INDICATORS)
+    assert FIXTURE["source_indicators"] == sorted(SOURCE_INDICATORS)
+    assert any("source" in case for case in FIXTURE["cases"])
+
+
+def test_source_replaces_the_close_like_the_chart() -> None:
+    bars = [Bar(time=0, open=1, high=4, low=0, close=3, volume=9)]
+    prices = {
+        source: with_source(bars, source)[0].close
+        for source in ("close", "open", "high", "low", "hl2", "hlc3", "ohlc4")
+    }
+    assert prices == {
+        "close": 3, "open": 1, "high": 4, "low": 0, "hl2": 2, "hlc3": 7 / 3, "ohlc4": 2
+    }  # fmt: skip
+    assert compute("sma", BARS, {"length": 1}, source="hl2")["value"] == pytest.approx(
+        [(bar.high + bar.low) / 2 for bar in BARS]
+    )
+
+
+def test_source_is_refused_where_the_chart_offers_none() -> None:
+    with pytest.raises(ValueError, match="takes no source"):
+        compute("atr", BARS, source="hl2")
+    with pytest.raises(ValueError, match="source must be one of"):
+        compute("sma", BARS, source="vwap")
 
 
 @pytest.mark.parametrize("indicator_id", sorted(INDICATORS))
