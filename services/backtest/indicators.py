@@ -6,7 +6,8 @@ values do not change). Until a formula has enough bars, the value is None. Value
 floats: indicators are observations; money is accounted in Decimal by the engine.
 
 A shared fixture (tests/fixtures/indicators/parity.json) is reproduced by both this module
-and the TypeScript one.
+and the TypeScript one. Its outputs come from this module: rebuild it with
+`scripts/indicator_parity_fixture.py` after adding or changing an indicator.
 """
 
 from __future__ import annotations
@@ -252,7 +253,7 @@ def _macd(bars: Sequence[Bar], p: dict[str, float], _zone: str) -> dict[str, Ser
 def _bb(bars: Sequence[Bar], p: dict[str, float], _zone: str) -> dict[str, Series]:
     length = _int(p, "length")
     basis = sma(closes(bars), length)
-    deviation = _times(stdev(closes(bars), length), p["mult"])
+    deviation = _times(stdev(closes(bars), length), _num(p, "mult", 0.1, 10))
     return {"basis": basis, "upper": _plus(basis, deviation), "lower": _minus(basis, deviation)}
 
 

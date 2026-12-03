@@ -3,7 +3,12 @@ import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { INDICATOR_BY_ID, type OhlcvBar, type Series } from "./indicators";
+import {
+  INDICATOR_BY_ID,
+  INDICATORS,
+  type OhlcvBar,
+  type Series,
+} from "./indicators";
 
 interface ParityFixture {
   time_zone: string;
@@ -26,6 +31,14 @@ const fixture = JSON.parse(
 ) as ParityFixture;
 
 describe("indicator parity with the backtest engine", () => {
+  it("covers every chart indicator", () => {
+    // A chart-only indicator would be missing from the backtest engine: add it to
+    // services/backtest/indicators.py, then run scripts/indicator_parity_fixture.py.
+    expect(fixture.cases.map((item) => item.id).sort()).toEqual(
+      INDICATORS.map((item) => item.id).sort(),
+    );
+  });
+
   it.each(fixture.cases.map((item) => [item.id, item] as const))(
     "%s reproduces the shared fixture",
     (_id, item) => {
