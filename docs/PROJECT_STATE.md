@@ -3780,6 +3780,7 @@
 - **하지 않은 것:** 스크립트 API·저장(5단계 API 453과 함께), 주문 쪽 실행(373, "SIW 주문 실행").
 - **검사:** `uv run pytest -q tests/screening/test_stage6_script.py tests/contracts`, `ruff check`·`ruff format --check`·`mypy`, `pnpm contracts:generate`(생성 타입 갱신).
 - **주문 실행 세션 합의:** `[회신 #sel-stage6-1]`의 다섯 가지 변경을 반영했다. 그 세션이 사용자에게 Q1(돌파 지정가 여유)·Q2(갭 하락 매도 지정가)·Q3(none이 된 걸린 매수 취소/유지)를 올린다.
+- **사용자 결정 Q1·Q3 반영(2026-12-03):** 돌파 지정가 = 발동 가격 × 1.05(`policy.breakout_limit`, 호가 반올림은 실행기), 새 리비전에서 `none`이 된 진입의 미체결 매수는 취소·체결 보유는 유지(`policy.on_revision_entry_none`). 판 `stage6-script-2`. Q2(갭 하락 매도 지정가)는 미정.
 - **남은 것:** 스크립트 API(리비전 목록 포함, 453과 함께), 실행기 쪽 받기·실행(373).
 
 ## 2026-12-03 5단계 가격대 API·6단계 스크립트 API와 저장(ADR 0057, 대시보드 453·486)
