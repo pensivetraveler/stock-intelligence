@@ -403,6 +403,7 @@ def draft(
             language="Korean",
             indicators=conversion.indicator_catalogue(),
             optional=", ".join(f'"{f}"' for f in conversion.OPTIONAL_FIELDS),
+            **conversion.source_fields(),
         )
         sent = [_fixed(text, places[i]) if i in places else text for i, text in enumerate(items)]
         converted, _usage = conversion.convert(

@@ -3852,3 +3852,7 @@
 - **시험:** `tests/market_data/test_kiwoom_quotes.py`에 3개 추가(변환, 거절, API). `./scripts/verify.sh` 결과는 PR에 적는다.
 - **위험:** 조건검색 수집기와 같은 실전 키를 써서 동시에 돌면 토큰을 서로 바꿀 수 있다(ADR 0029·0047).
 - **확인 못 한 것:** 사용자 키로 실제 조회(장중), `FT` 실시간 10호가는 만들지 않았다.
+
+## 2026-12-04 Pine → 규칙 변환 프롬프트에 지표 소스 추가(ADR 0039 개정 후속)
+
+- Pine 변환(`services/assistant/conversion.py`)과 기법 카드 초안이 함께 쓰는 규칙 형식 설명에 피연산자 `source`와 받는 지표 13개(`SOURCE_INDICATORS`)를 넣었다. `ta.rsi(hl2, 14)`는 `source: "hl2"`로 옮기고, 대상 밖 지표에 소스가 붙은 조건은 unconvertible이다(검증도 거절해 다시 묻는다). 시간대 문구(B3 미승인)는 그대로다. 시험: `tests/assistant/test_strategy_conversion_api.py` 4개 추가, `tests/assistant tests/technique_cards tests/backtest` 421 통과. 기법 카드 스크립트 변환(`script_rules.py`)은 아직 소스를 쓰지 않는다.
