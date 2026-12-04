@@ -25,6 +25,7 @@ from services.screening.surge_hold import (
     format_table,
     hold_windows,
     session_record,
+    short_cover,
     window_levels,
 )
 
@@ -332,3 +333,57 @@ def test_series_api_gives_one_symbols_levels(tmp_path: Path) -> None:
     assert last["session_date"] == "2026-11-12"
     assert {item["ratio"]: item["price"] for item in last["fib"]}["0.5"] == "5.4"
     assert json.loads(SERIES_FIXTURE.read_text(encoding="utf-8")) == document
+
+
+def test_short_cover_window_restarts_on_new_highs_and_ends_with_the_window() -> None:
+    calendar = UsEquityCalendar("XNAS")
+    days = sessions(date(2026, 11, 6), 10)  # 11-06 .. 11-19
+
+    def found_bars(rows: list[tuple[str, str, str]]) -> dict[date, DailyBar]:
+        return {
+            day: DailyBar(day, Decimal(low), Decimal(close), Decimal(high))
+            for day, (low, close, high) in zip(days, rows, strict=True)
+        }
+
+    rows = [
+        ("4.00", "4.10", "4.20"),  # before D0
+        ("4.20", "6.00", "6.50"),  # D0 11-09: new high, day 1
+        ("5.00", "5.50", "7.00"),  # 11-10: new high, day 1 again
+        ("5.00", "5.50", "6.90"),  # day 2
+        ("5.00", "5.50", "6.90"),  # day 3
+        ("5.00", "5.50", "6.90"),  # day 4
+        ("5.00", "5.50", "6.90"),  # day 5 (11-16)
+        ("5.00", "5.50", "6.90"),  # day 6: expired
+        ("5.00", "5.50", "6.90"),
+        ("5.00", "5.50", "6.90"),
+    ]
+    bars_ = found_bars(rows)
+    (window,) = hold_windows("SURGE", [days[1]], bars_, days)
+    levels = window_levels(window, bars_)
+    assert [(lv.cover_start, lv.cover_day) for lv in levels[:3]] == [
+        (days[1], 1),
+        (days[2], 1),
+        (days[2], 2),
+    ]
+    cover = short_cover(window, levels, calendar)
+    assert cover == {
+        "start": "2026-11-10",
+        "day": None,
+        "status": "expired",
+        "ends_on": "2026-11-16",
+        "new_highs": ["2026-11-09", "2026-11-10"],
+    }
+    # Still within the days while holding: active, planned end four sessions after the high.
+    cover = short_cover(window, levels[:4], calendar)
+    assert cover is not None and cover["status"] == "active" and cover["day"] == 3
+    # The hold window ends on day 3: the covering window ends with it.
+    rows[4] = ("3.50", "3.90", "4.50")  # closes below 4.00 on 11-12
+    bars_ = found_bars(rows)
+    (window,) = hold_windows("SURGE", [days[1]], bars_, days)
+    cover = short_cover(window, window_levels(window, bars_), calendar)
+    assert cover is not None
+    assert (cover["status"], cover["ends_on"], cover["day"]) == (
+        "ended_with_window",
+        "2026-11-12",
+        3,
+    )
