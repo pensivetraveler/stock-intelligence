@@ -13095,7 +13095,8 @@
               "current_offset",
               "reentries",
               "days",
-              "note"
+              "note",
+              "short_cover"
             ],
             "properties": {
               "symbol": {
@@ -13212,6 +13213,50 @@
               "note": {
                 "type": ["string", "null"],
                 "maxLength": 300
+              },
+              "short_cover": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "start",
+                      "day",
+                      "status",
+                      "ends_on",
+                      "new_highs"
+                    ],
+                    "properties": {
+                      "start": {
+                        "type": "string",
+                        "format": "date"
+                      },
+                      "day": {
+                        "type": ["integer", "null"],
+                        "minimum": 1,
+                        "maximum": 5
+                      },
+                      "status": {
+                        "enum": ["active", "expired", "ended_with_window"]
+                      },
+                      "ends_on": {
+                        "type": "string",
+                        "format": "date"
+                      },
+                      "new_highs": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "format": "date"
+                        }
+                      }
+                    }
+                  }
+                ],
+                "description": "숏 커버링 창(2026-12-04 사용자 결정): 5 trading days from the latest new window high (that day is day 1), restarted by each new high, ended with the hold window. day: which day of the 5 it is now (null once expired). ends_on: the planned last day (active, expired) or the hold window's end (ended_with_window). Null without levels."
               }
             }
           }
@@ -13386,7 +13431,8 @@
               "reentries",
               "days",
               "note",
-              "levels"
+              "levels",
+              "short_cover"
             ],
             "properties": {
               "symbol": {
@@ -13509,7 +13555,14 @@
                 "items": {
                   "type": "object",
                   "additionalProperties": false,
-                  "required": ["session_date", "hold_line", "high", "fib"],
+                  "required": [
+                    "session_date",
+                    "hold_line",
+                    "high",
+                    "fib",
+                    "cover_start",
+                    "cover_day"
+                  ],
                   "properties": {
                     "session_date": {
                       "type": "string",
@@ -13538,9 +13591,62 @@
                           }
                         }
                       }
+                    },
+                    "cover_start": {
+                      "type": ["string", "null"],
+                      "format": "date"
+                    },
+                    "cover_day": {
+                      "type": ["integer", "null"],
+                      "minimum": 1,
+                      "maximum": 5
                     }
                   }
                 }
+              },
+              "short_cover": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "start",
+                      "day",
+                      "status",
+                      "ends_on",
+                      "new_highs"
+                    ],
+                    "properties": {
+                      "start": {
+                        "type": "string",
+                        "format": "date"
+                      },
+                      "day": {
+                        "type": ["integer", "null"],
+                        "minimum": 1,
+                        "maximum": 5
+                      },
+                      "status": {
+                        "enum": ["active", "expired", "ended_with_window"]
+                      },
+                      "ends_on": {
+                        "type": "string",
+                        "format": "date"
+                      },
+                      "new_highs": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "format": "date"
+                        }
+                      }
+                    }
+                  }
+                ],
+                "description": "숏 커버링 창(2026-12-04 사용자 결정): 5 trading days from the latest new window high (that day is day 1), restarted by each new high, ended with the hold window. day: which day of the 5 it is now (null once expired). ends_on: the planned last day (active, expired) or the hold window's end (ended_with_window). Null without levels."
               }
             }
           }

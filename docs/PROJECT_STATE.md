@@ -3922,3 +3922,10 @@
   - 한국 종목 일부가 "daily data violates the contract: response bar must lie within the requested coverage range"로 빠졌다. 일봉을 UTC 자정 범위로 요청했기 때문이다. 일봉 백테스트와 같은 `load_instrument`(거래소 세션 창)로 바꿨다.
   - 상위 후보가 거의 같은 조건에 의미 없는 조건(RSI ≥ 8.99, 거래량 비율 ≥ 0.099 등)만 덧붙인 변형으로 채워졌다. 조건은 점수를 0.02 이상 올릴 때만 덧붙이고, 하위 집합보다 0.02 이상 낫지 않으면 뺀다.
 - **검증:** `tests/review` 63건 통과. 고친 뒤 실제 장부 재실행은 상주 API 재배포 뒤.
+
+## 2026-12-04 숏 커버링 창과 ADR 0060 열기 조건 1 개정(mondash 351·531)
+
+- **사용자 결정:** "무인 5거래일"은 숏 커버링 관련 5거래일이다. 시세 유지 구간 안에서 최고가가 갱신된 날을 1일째로 5거래일(거래일), 갱신되면 다시 셈, 구간이 끝나면 함께 끝남. ADR 0060 열기 조건 1을 "7단계 흐름이 모의로 거래한 10종목 각각의 숏 커버링 창을 무인으로 끝까지, 대조 불일치·보호 청산 누락 0건"으로 바꿈.
+- **변경:** `surge_hold.window_levels`에 `cover_start`·`cover_day`, `short_cover` 요약(start·day·status·ends_on·new_highs). 계약 `surge_hold_windows`·`surge_hold_series`에 필드 추가. 명령 표 `cover` 열. ADR 0060·0057, 실계좌 주문 런북 §5 표.
+- **시험:** `tests/screening/test_surge_hold.py` 1개 추가(새 고가로 다시 셈·만료·구간과 함께 끝남), fixture 두 개 갱신. `./scripts/verify.sh` 결과는 PR에 적는다.
+- **남은 것:** 모의 원장에서 10종목 셈 지표(무인 판정 기준 포함)는 7단계 흐름 기록이 생길 때. 창 하나에서 불일치가 나오면 리셋할지 미정.

@@ -11947,6 +11947,16 @@ export interface SurgeHoldWindows {
       held: boolean | null;
     }[];
     note: string | null;
+    /**
+     * 숏 커버링 창(2026-12-04 사용자 결정): 5 trading days from the latest new window high (that day is day 1), restarted by each new high, ended with the hold window. day: which day of the 5 it is now (null once expired). ends_on: the planned last day (active, expired) or the hold window's end (ended_with_window). Null without levels.
+     */
+    short_cover: null | {
+      start: string;
+      day: number | null;
+      status: "active" | "expired" | "ended_with_window";
+      ends_on: string;
+      new_highs: string[];
+    };
   }[];
   summary: {
     d0_count: number;
@@ -13133,7 +13143,19 @@ export interface SurgeHoldSeries {
               price: DecimalString;
             },
           ];
+      cover_start: string | null;
+      cover_day: number | null;
     }[];
+    /**
+     * 숏 커버링 창(2026-12-04 사용자 결정): 5 trading days from the latest new window high (that day is day 1), restarted by each new high, ended with the hold window. day: which day of the 5 it is now (null once expired). ends_on: the planned last day (active, expired) or the hold window's end (ended_with_window). Null without levels.
+     */
+    short_cover: null | {
+      start: string;
+      day: number | null;
+      status: "active" | "expired" | "ended_with_window";
+      ends_on: string;
+      new_highs: string[];
+    };
   }[];
 }
 /**
