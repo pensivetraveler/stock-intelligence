@@ -36,8 +36,8 @@ export const SURGE_HOLD_COLORS = new WeakMap<
   Record<string, (string | null)[]>
 >();
 
-/** The API document as levels per session date (YYYY-MM-DD). Where two windows share a
- * session (one ends on the day the next one starts), the later window wins. */
+/** The API document as levels per session date (YYYY-MM-DD). Windows never share a
+ * session: an entry on a window's break day continues that window (ADR 0057). */
 export function surgeHoldLevels(document: SurgeHoldSeries): SurgeHoldLevels {
   const levels: SurgeHoldLevels = new Map();
   for (const window of document.windows) {

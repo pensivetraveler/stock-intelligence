@@ -136,23 +136,27 @@ def test_window_holds_until_the_first_close_below_the_hold_line() -> None:
     assert [day.held for day in window.days] == [True, True, False]
 
 
-def test_entry_after_the_window_or_on_its_last_day_starts_a_new_d0() -> None:
+def test_an_entry_on_the_break_day_continues_the_window_then_a_later_one_starts_anew() -> None:
     days = sessions(date(2026, 11, 6), 6)
     found = bars(
         days,
         [
             ("4.00", "4.10"),
             ("4.20", "6.00"),  # D0
-            ("3.00", "3.50"),  # closes below 4.00: ended; an entry today is a new D0
-            ("3.20", "3.60"),  # held against the new L = min(4.20, 3.00) = 3.00
+            ("3.00", "3.50"),  # an entry intraday, then closes below 4.00: the window ends
+            ("3.20", "3.60"),  # an entry: a new D0, L = min(3.00, 3.20) = 3.00
             ("3.10", "3.30"),
             ("3.05", "3.40"),
         ],
     )
-    first, second = hold_windows("SURGE", [days[1], days[2]], found, days)
+    first, second = hold_windows("SURGE", [days[1], days[2], days[3]], found, days)
     assert first.status == "ended" and first.end_date == days[2]
-    assert second.d0 == days[2] and second.hold_line == Decimal("3.00")
-    assert second.status == "holding" and second.held_days == 3
+    assert first.reentries == [days[2]]
+    assert second.d0 == days[3] and second.hold_line == Decimal("3.00")
+    assert second.status == "holding" and second.held_days == 2
+    # Only the break-day entry: no new window after it.
+    (only,) = hold_windows("SURGE", [days[1], days[2]], found, days)
+    assert only.end_date == days[2] and only.reentries == [days[2]]
 
 
 def test_missing_bars_are_reported_not_guessed() -> None:
