@@ -643,6 +643,8 @@ def backtest_levels(
         for level in window_levels(window, bars):
             values = {SURGE_HOLD_RATIOS[ratio]: float(price) for ratio, price in level.fib}
             values["hold"] = float(level.hold_line)
+            if level.cover_day <= SHORT_COVER_DAYS:
+                values["cover"] = float(level.high)
             levels[level.session_date.isoformat()] = values
     return levels, notes
 

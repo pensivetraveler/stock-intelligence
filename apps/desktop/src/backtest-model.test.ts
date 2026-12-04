@@ -429,6 +429,7 @@ describe("indicators offered to backtests", () => {
       "f500",
       "f618",
       "f786",
+      "cover",
     ]);
   });
 });

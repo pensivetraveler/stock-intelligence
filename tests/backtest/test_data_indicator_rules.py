@@ -147,4 +147,6 @@ def test_backtest_levels_from_the_record(tmp_path: Path) -> None:
     assert levels["2026-11-10"]["hold"] == 4.0
     assert levels["2026-11-10"]["high"] == 6.0
     assert levels["2026-11-10"]["f500"] == pytest.approx(5.0)
+    # D0 11-09 set the high; 11-10 is day 2 of the short-covering window.
+    assert levels["2026-11-10"]["cover"] == 6.0
     assert notes == ["surge_hold: 1 gap(s) in the condition record; entries there may be missing"]

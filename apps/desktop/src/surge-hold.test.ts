@@ -78,4 +78,32 @@ describe("시세 유지선·피보나치", () => {
     );
     expect(intraday.hold.every((value) => value === null)).toBe(true);
   });
+
+  it("highlights the short-covering window on the high line", () => {
+    const bars = DAYS.map((day) => bar(day));
+    const context = (document: SurgeHoldSeries) => ({
+      timeZone: "America/New_York",
+      timeframe: "1d",
+      surgeHold: surgeHoldLevels(document),
+    });
+    const result = SURGE_HOLD_INDICATOR.compute(bars, {}, context(fixture));
+    // D0 11-09 and a new high on 11-10 (day 1 again), then days 2 and 3.
+    expect(result.cover).toEqual([null, 6.4, 6.8, 6.8, 6.8]);
+    expect(SURGE_HOLD_COLORS.get(result)!.cover).toEqual([
+      null,
+      "rgba(0, 0, 0, 0)",
+      null,
+      null,
+      null,
+    ]);
+    // Days outside a covering window are not drawn; a later run starts its own line.
+    const gap = structuredClone(fixture);
+    const levels = gap.windows[0].levels;
+    levels[1].cover_day = null;
+    levels[2].cover_day = null;
+    levels[3].cover_day = 1;
+    const split = SURGE_HOLD_INDICATOR.compute(bars, {}, context(gap));
+    expect(split.cover).toEqual([null, 6.4, null, null, 6.8]);
+    expect(SURGE_HOLD_COLORS.get(split)!.cover[4]).toBe("rgba(0, 0, 0, 0)");
+  });
 });
