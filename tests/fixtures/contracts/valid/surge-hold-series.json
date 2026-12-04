@@ -792,6 +792,13 @@
           "held": true
         }
       ],
+      "short_cover": {
+        "start": "2026-11-10",
+        "day": 3,
+        "status": "active",
+        "ends_on": "2026-11-16",
+        "new_highs": ["2026-11-09", "2026-11-10"]
+      },
       "note": null,
       "levels": [
         {
@@ -827,7 +834,9 @@
               "ratio": "1",
               "price": "4"
             }
-          ]
+          ],
+          "cover_start": "2026-11-09",
+          "cover_day": 1
         },
         {
           "session_date": "2026-11-10",
@@ -862,7 +871,9 @@
               "ratio": "1",
               "price": "4"
             }
-          ]
+          ],
+          "cover_start": "2026-11-10",
+          "cover_day": 1
         },
         {
           "session_date": "2026-11-11",
@@ -897,7 +908,9 @@
               "ratio": "1",
               "price": "4"
             }
-          ]
+          ],
+          "cover_start": "2026-11-10",
+          "cover_day": 2
         },
         {
           "session_date": "2026-11-12",
@@ -932,7 +945,9 @@
               "ratio": "1",
               "price": "4"
             }
-          ]
+          ],
+          "cover_start": "2026-11-10",
+          "cover_day": 3
         }
       ]
     }
