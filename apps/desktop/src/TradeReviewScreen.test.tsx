@@ -13,6 +13,8 @@ import type {
   ReviewSettings,
   ReviewTradeListResponse,
   ReviewTradeReport,
+  RuleCandidateProvenance,
+  RuleCandidatesResponse,
 } from "@siw/contracts/types";
 import {
   fireEvent,
@@ -30,6 +32,7 @@ import type { ReviewApi } from "./review-api";
 import { PeriodCommentary } from "./PeriodCommentary";
 import { PeriodReview } from "./PeriodReview";
 import { PrinciplesPanel } from "./PrinciplesPanel";
+import { RuleCandidatesPanel } from "./RuleCandidatesPanel";
 import { ReportConversation } from "./ReportConversation";
 import { ReviewSettingsPanel } from "./ReviewSettingsPanel";
 import { TradeReportPanel } from "./TradeReportPanel";
@@ -56,6 +59,9 @@ function fixture<T>(name: string): T {
 
 const list = fixture<ReviewTradeListResponse>("review-trade-list.json");
 const bars = fixture<MarketBarsResponse>("market-bars-response.json");
+const candidates = fixture<RuleCandidatesResponse>(
+  "rule-candidates-response.json",
+);
 const settings = fixture<ReviewSettings>("review-settings.json");
 const period = fixture<ReviewPeriod>("review-period.json");
 const periodList = fixture<ReviewPeriodList>("review-period-list.json");
@@ -259,6 +265,25 @@ function fakeApi(overrides: Partial<ReviewApi> = {}): ReviewApi {
     checkStatus: vi.fn(async () => checkStatus),
     runChecks: vi.fn(async () => ({ ...checkStatus, queued: 3 })),
     makePeriodReview: vi.fn(async () => period),
+    ruleCandidates: vi.fn(async () => candidates),
+    saveRuleCandidate: vi.fn(async () => ({
+      strategy: {
+        kind: "backtest_strategy" as const,
+        schema_version: "0.1" as const,
+        strategy_id: "strategy-0123456789ab",
+        name: "Volume spike",
+        version: 1,
+        versions: [1],
+        created_at_utc: "2026-12-04T00:00:00Z",
+        definition: candidates.candidates[0].definition,
+        fingerprint: "a".repeat(64),
+      } as unknown as Awaited<
+        ReturnType<ReviewApi["saveRuleCandidate"]>
+      >["strategy"],
+      provenance: fixture<RuleCandidateProvenance>(
+        "rule-candidate-provenance.json",
+      ),
+    })),
     periodReviews: vi.fn(async () => periodList),
     periodReview: vi.fn(async () => period),
     periodPayload: vi.fn(async () => ({
@@ -830,5 +855,65 @@ describe("period commentary", () => {
       ),
     );
     expect(api.askQuestion).not.toHaveBeenCalled();
+  });
+});
+
+describe("rule candidates from my trades (ADR 0064 stage 2)", () => {
+  it("asks for one account's candidates and saves the chosen one", async () => {
+    const api = fakeApi();
+    render(<RuleCandidatesPanel api={api} />);
+
+    fireEvent.change(screen.getByLabelText(/Account/), {
+      target: { value: "toss-1" },
+    });
+    fireEvent.click(screen.getByText("Make candidates"));
+
+    await waitFor(() =>
+      expect(api.ruleCandidates).toHaveBeenCalledWith({
+        ledger: "broker",
+        accountRef: "toss-1",
+      }),
+    );
+    const label = candidates.candidates[0].label;
+    expect(await screen.findByText(label)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Thresholds come from entries up to/),
+    ).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Strategy name for candidate 1"), {
+      target: { value: "Volume spike" },
+    });
+    fireEvent.click(screen.getAllByText("Save")[0]);
+
+    await waitFor(() =>
+      expect(api.saveRuleCandidate).toHaveBeenCalledWith({
+        ledger: "broker",
+        accountRef: "toss-1",
+        candidateIndex: 0,
+        name: "Volume spike",
+      }),
+    );
+    expect(
+      await screen.findByText(/Saved as strategy “Volume spike” v1/),
+    ).toBeInTheDocument();
+  });
+
+  it("blocks saving below the minimum sample", async () => {
+    const api = fakeApi({
+      ruleCandidates: vi.fn(async () => ({
+        ...candidates,
+        entries: 12,
+        explanatory_only: true,
+        fit_until: null,
+      })),
+    });
+    render(<RuleCandidatesPanel api={api} />);
+    fireEvent.click(screen.getByText("Make candidates"));
+
+    expect(
+      await screen.findByText(/explanatory only and cannot be saved/),
+    ).toBeInTheDocument();
+    for (const button of screen.getAllByText("Save")) {
+      expect(button).toBeDisabled();
+    }
   });
 });

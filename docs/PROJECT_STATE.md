@@ -3900,3 +3900,11 @@
 - **추가:** `services/backtest/data_indicators.py`(`surge_hold`, 출력 7개, `data_indicators_used`). 규칙 검증 `_data_operand`(params·source·timeframe 없음). `InstrumentInput.data_levels`, `RuleSignals`가 세션 날짜로 시계열을 만들어 `custom_series`에 넣음(`mult`는 빼고 `offset`은 키에 둠). `BacktestRunner(data_levels=…)`: 일봉이 아니면 접수 거절, 로더 없으면 거절. 앱은 `surge_hold.backtest_levels`(첫날 120일 전부터, 기록 시작 2026-11-20, 실행과 같은 가격 조정)로 채움. 데스크톱 규칙 빌더 목록에 `surge_hold`(시간대 칸 숨김).
 - **시험:** `tests/backtest/test_data_indicator_rules.py` 5개(검증, 날짜별 값·offset·mult, 안 불렀을 때 오류, 접수 거절 두 가지, 기록에서 값 만들기), `backtest-model.test.ts` 1개 추가·1개 갱신. `./scripts/verify.sh` 결과는 PR에 적는다.
 - **확인 못 한 것:** 실제 기록으로 백테스트 실행(상주 API 재배포 뒤). 기록이 11-20부터라 지금은 약 2주 치만 값이 있다.
+
+## 2026-12-04 내 거래에서 규칙 후보 — ADR 0064 2단계
+
+- **한 일:** 매매 복기에 "내 거래에서 규칙"을 더했다. 한 장부·한 계좌의 거래에서 진입일을 모으고, 진입 전 확정 일봉으로 지표 8개를 계산한다. 같은 종목의 진입하지 않은 날과 비교해 스크립트가 규칙 후보(조건 3개 이하)를 만든다. LLM 없음.
+- **코드:** `services/review/rule_inference.py`, `services/api/rule_candidate_routes.py`(`POST /v1/review/rule-candidates`, `/save`), 계약 `rule_candidates_response`·`rule_candidate_provenance`, `review.sqlite3` 표 `rule_candidate_provenance`, 화면 `RuleCandidatesPanel.tsx`.
+- **지킨 규칙:** 전 거래일 종가까지만 사용(미래 누출 방지), 장부·계좌 섞기 거부, 30건 미만은 설명용·저장 거부, 20건 이상이면 앞 70%로 정하고 뒤 30%로 확인, 수치는 엔진 `RuleEvaluator`로 재계산.
+- **검증:** `tests/review/test_rule_inference.py`(거래량 급증 찾기, 진입일 당일 봉 미사용, 30건 미만, 워밍업 제외), `tests/review/test_rule_candidates_api.py`(저장·출처, 30건 미만 거부, 계좌 섞기 거부), `TradeReviewScreen.test.tsx`. 실제 토스·키움 장부로는 미실행(외부 시세 호출이 생겨 사용자 승인이 필요).
+- **좁힌 것(ADR §4 구현 메모):** 일봉만, 같은 종목 대조만, 청산은 익절·손절 중앙값. 분봉 스냅숏, 다른 종목 대조, 청산 조건은 다음.

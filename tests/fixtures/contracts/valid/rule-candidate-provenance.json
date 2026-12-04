@@ -1,0 +1,47 @@
+{
+  "kind": "rule_candidate_provenance",
+  "schema_version": "0.1",
+  "strategy_id": "strategy-0123456789ab",
+  "strategy_version": 1,
+  "saved_at_utc": "2026-12-04T00:00:00Z",
+  "source": "own_trades",
+  "inference_version": "rule-inference-1",
+  "selection": {
+    "ledger": "broker",
+    "account_ref": "toss",
+    "from_date": null,
+    "to_date": null,
+    "instrument_ids": null,
+    "trade_count": 38,
+    "trade_ids": ["flat:broker:brk-0", "flat:broker:brk-1", "flat:broker:brk-2"]
+  },
+  "entries": 38,
+  "fit_until": "2026-11-18",
+  "candidate": {
+    "label": "volume/avg volume(20) ≥ 3.11",
+    "conditions": [
+      {
+        "feature": "volume_avg20",
+        "op": "gte",
+        "threshold": "3.11",
+        "label": "volume/avg volume(20) ≥ 3.11"
+      }
+    ],
+    "fit": {
+      "entries": 27,
+      "caught": 27,
+      "recall": "1.0000",
+      "control_days": 189,
+      "control_fired": 0,
+      "control_rate": "0.0000"
+    },
+    "check": {
+      "entries": 11,
+      "caught": 8,
+      "recall": "0.7273",
+      "control_days": 55,
+      "control_fired": 0,
+      "control_rate": "0.0000"
+    }
+  }
+}
