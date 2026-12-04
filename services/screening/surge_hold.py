@@ -10,7 +10,9 @@ The definition the user gave (ADR 0057 "급등 뒤 시세 유지 구간"):
   first session closing below L ends the window; there is no longest length.
 - **Re-entries:** an entry on a session inside a holding window continues it (D0 and L stay).
   An entry after the window ended starts a new D0. An entry on the very session that closed
-  below L is after the window too (that session is not held), so it starts a new D0.
+  below L came while the window still held (an entry is intraday, the close comes after):
+  it continues that window, which then ends; no new D0 (2026-12-04 사용자 결정 "연장 후
+  종료, 새 D0 없음"). The next D0 is a later session's entry.
 - Sessions are counted from D0 on the exchange calendar: D+1, D+2, ...
 
 Only records and daily bars are read; nothing is stored. Daily bars are regular-session
@@ -276,7 +278,7 @@ def hold_windows(
         if current is not None and current.status == "holding":
             current.reentries.append(day)
             continue
-        if current is not None and current.end_date is not None and day < current.end_date:
+        if current is not None and current.end_date is not None and day <= current.end_date:
             current.reentries.append(day)
             continue
         current = _window(symbol, day, bars, sessions, index)
