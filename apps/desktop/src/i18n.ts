@@ -2254,6 +2254,9 @@ const en = {
   "rv.period": "Period review",
   "rv.ruleCandidates": "Rules from my trades",
   "rcand.title": "Rule candidates from my trades",
+  "rcand.extended": "Include pre- and after-market bars",
+  "rcand.extendedNote":
+    "These candidates read pre- and after-market bars; a backtest runs on regular-session bars only, so its results can differ.",
   "rcand.timeframe": "Snapshot",
   "rcand.timeframe.1d": "Daily: previous session's close",
   "rcand.timeframe.5m": "5-minute: last bar before the order",
@@ -4584,6 +4587,9 @@ const ko: Record<MessageKey, string> = {
   "rv.period": "기간 리뷰",
   "rv.ruleCandidates": "내 거래에서 규칙",
   "rcand.title": "내 거래에서 규칙 후보",
+  "rcand.extended": "장전·장후 봉 포함",
+  "rcand.extendedNote":
+    "이 후보는 장전·장후 봉으로 찾았습니다. 백테스트는 정규장 봉으로만 돌아서 결과가 다를 수 있습니다.",
   "rcand.timeframe": "판단 시점",
   "rcand.timeframe.1d": "일봉: 전 거래일 종가",
   "rcand.timeframe.5m": "5분봉: 주문 직전 확정 봉",

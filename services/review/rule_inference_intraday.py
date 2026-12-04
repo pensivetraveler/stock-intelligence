@@ -130,8 +130,8 @@ def prepare_blocks(
             None,
         )
         if found is None:
-            left_out["outside the regular session or no bars"] = (
-                left_out.get("outside the regular session or no bars", 0) + 1
+            left_out["outside the sessions read or no bars"] = (
+                left_out.get("outside the sessions read or no bars", 0) + 1
             )
             continue
         by_block.setdefault(found, []).append(trade)
@@ -177,7 +177,10 @@ def infer_intraday(
     trades: Sequence[IntradayTrade],
     blocks: Mapping[tuple[str, Any], Block],
     skipped: Sequence[dict[str, str]] = (),
+    session_scope: str = "regular",
 ) -> dict[str, Any]:
+    """`session_scope`: "regular", or "extended" when the blocks hold pre- and
+    after-market bars too (a backtest still runs on regular-session bars only)."""
     instruments, left_out = prepare_blocks(trades, blocks)
     levels = exit_levels(trades)  # type: ignore[arg-type]
     sources = sorted({f"{b.instrument_id}: {b.source}" for b in blocks.values()})
@@ -192,6 +195,7 @@ def infer_intraday(
         extra={
             "left_out": [{"reason": r, "count": n} for r, n in sorted(left_out.items())],
             "bar_sources": sources,
+            "session_scope": session_scope,
         },
     )
 

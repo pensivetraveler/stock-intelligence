@@ -939,12 +939,16 @@ describe("rule candidates on 5-minute bars", () => {
     fireEvent.change(screen.getByLabelText("Snapshot"), {
       target: { value: "5m" },
     });
+    fireEvent.click(
+      screen.getByLabelText("Include pre- and after-market bars"),
+    );
     fireEvent.click(screen.getByText("Count bar requests"));
 
     await waitFor(() =>
       expect(api.ruleCandidatesEstimate).toHaveBeenCalledWith({
         ledger: "broker",
         timeframe: "5m",
+        extendedHours: true,
       }),
     );
     expect(

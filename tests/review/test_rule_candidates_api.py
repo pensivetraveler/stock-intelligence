@@ -251,10 +251,42 @@ def test_five_minute_snapshot_uses_the_order_time_and_counts_requests_first(
     validate_document(document)
     assert (document["timeframe"], document["entries"]) == ("5m", len(sessions))
     assert document["left_out"] == [
-        {"reason": "outside the regular session or no bars", "count": 35 - len(sessions)}
+        {"reason": "outside the sessions read or no bars", "count": 35 - len(sessions)}
     ]
     assert document["bar_sources"] == ["us:aapl:xnas:2026: fake"]
     best = document["candidates"][0]
     assert best["conditions"][0]["feature"] == "m5_volume_avg20"
     assert best["fit"]["recall"] == "1.0000"
     assert manual.status_code == 422
+
+
+def test_extended_hours_reads_pre_market_bars_and_keeps_those_orders(
+    setup: tuple[TestClient, JournalStore, ReviewStore],
+) -> None:
+    client, journal, _review = setup
+    # Orders at 12:30 UTC: before the regular open in both EST and EDT, inside pre-market.
+    for document in round_trips("toss-1", ENTRY_DAYS):
+        document = dict(document)
+        if document["side"] == "buy":
+            day = document["executed_at_utc"][:10]
+            document["executed_at_utc"] = document["ordered_at_utc"] = f"{day}T12:30:00Z"
+        journal.record_broker_execution(document)
+    regular = client.post(
+        "/v1/review/rule-candidates", json={"ledger": "broker", "timeframe": "5m"}
+    ).json()
+    extended = client.post(
+        "/v1/review/rule-candidates",
+        json={"ledger": "broker", "timeframe": "5m", "extended_hours": True},
+    )
+    daily = client.post(
+        "/v1/review/rule-candidates", json={"ledger": "broker", "extended_hours": True}
+    )
+
+    assert regular["entries"] == 0
+    assert extended.status_code == 200, extended.text
+    document = extended.json()
+    validate_document(document)
+    assert document["session_scope"] == "extended"
+    sessions = [d for d in ENTRY_DAYS if _window("us:aapl:xnas:2026", d) is not None]
+    assert document["entries"] == len(sessions)
+    assert daily.status_code == 422

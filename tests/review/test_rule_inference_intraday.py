@@ -87,7 +87,7 @@ def test_untimed_and_premarket_orders_are_counted_not_guessed() -> None:
 
     left = {item["reason"]: item["count"] for item in result["left_out"]}
     assert left["no broker order time"] == 1
-    assert left["outside the regular session or no bars"] == 1
+    assert left["outside the sessions read or no bars"] == 1
     assert result["entries"] == 10
     assert result["explanatory_only"] is True
 
