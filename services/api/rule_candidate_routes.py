@@ -25,6 +25,7 @@ from services.backtest.strategy import StrategyError
 from services.journal.store import JournalStore
 from services.market_data.instruments import calendar_for
 from services.market_data.provider import InvalidBarsQueryError, MarketDataError
+from services.review.report import _sessions_before, _window
 from services.review.rule_inference import (
     MAX_INSTRUMENTS,
     TradeInput,
@@ -32,12 +33,15 @@ from services.review.rule_inference import (
     history_start,
     infer,
 )
+from services.review.rule_inference_intraday import Block, IntradayTrade, infer_intraday
 from services.review.store import ReviewStore
 from services.review.trades import Trade, status_of
 
 Ledger = Literal["manual", "imported", "broker"]
 TradesOf = Callable[[JournalStore, ReviewStore], list[Trade]]
 SaveStrategy = Callable[[str, dict[str, Any]], dict[str, Any]]
+#: A 5-minute run reads one request per session; more than this needs a narrower selection.
+MAX_INTRADAY_REQUESTS = 300
 
 
 class RuleCandidatesRequest(BaseModel):
@@ -53,6 +57,9 @@ class RuleCandidatesRequest(BaseModel):
         ]
         | None
     ) = None
+    # "1d": the previous session's daily bar; "5m": the last 5-minute bar before the
+    # broker's order time (broker ledger only).
+    timeframe: Literal["1d", "5m"] = "1d"
 
 
 class RuleCandidateSaveRequest(RuleCandidatesRequest):
@@ -161,10 +168,136 @@ def register_rule_candidate_routes(
         days = [datetime.fromtimestamp(bar.time, zone).date() for bar in kept]
         return bars, days, zone.key
 
+    def intraday_trades(ledgers: JournalStore, chosen: list[Trade]) -> list[IntradayTrade]:
+        ordered = {
+            str(doc["execution_id"]): doc.get("ordered_at_utc")
+            for doc in ledgers.broker_executions()
+        }
+        out = []
+        for trade in chosen:
+            base = trade_input(trade)
+            opens = [p for p in trade.allocations if p.role == "open"]
+            times = [ordered.get(p.fill.execution_id) for p in opens]
+            known = [datetime.fromisoformat(str(t).replace("Z", "+00:00")) for t in times if t]
+            at = [p.fill.at for p in trade.allocations if p.fill.at is not None]
+            closed = status_of(trade) == "closed"
+            out.append(
+                IntradayTrade(
+                    trade_id=trade.trade_id,
+                    instrument_id=trade.instrument_id,
+                    long=base.long,
+                    # Every opening order must have a time, or the decision is unknown.
+                    ordered_at=min(known) if known and len(known) == len(times) else None,
+                    held_until=max(at) if closed and at else None,
+                    return_pct=base.return_pct,
+                    holding_days=base.holding_days,
+                )
+            )
+        return out
+
+    def sessions_needed(trades: list[IntradayTrade]) -> list[tuple[str, date, date | None]]:
+        """(instrument, entry session, previous session) for every timed long trade."""
+        needed: dict[tuple[str, date], date | None] = {}
+        for trade in trades:
+            if not trade.long or trade.ordered_at is None:
+                continue
+            zone = calendar_for(trade.instrument_id).zone
+            day = trade.ordered_at.astimezone(zone).date()
+            if (trade.instrument_id, day) in needed:
+                continue
+            if _window(trade.instrument_id, day) is None:
+                continue  # not a session day: counted as outside the session later
+            before = _sessions_before(trade.instrument_id, day, 1)
+            needed[(trade.instrument_id, day)] = (
+                before[0].regular_open_utc.astimezone(zone).date() if before else None
+            )
+        return [(i, d, p) for (i, d), p in sorted(needed.items())]
+
+    def request_count(needed: list[tuple[str, date, date | None]]) -> int:
+        days = {(i, d) for i, d, _p in needed} | {(i, p) for i, _d, p in needed if p}
+        return len(days)
+
+    def load_session(
+        instrument_id: str, day: date, cutoff: datetime, cache: dict[tuple[str, date], Any]
+    ) -> Any:
+        key = (instrument_id, day)
+        if key not in cache:
+            assert get_bars is not None
+            cache[key] = load_instrument(get_bars(), instrument_id, "5m", day, day, max_sessions=1)
+        loaded = cache[key]
+        limit = int(cutoff.timestamp())
+        kept = [bar for bar in loaded.bars if bar.final and bar.end <= limit]
+        return loaded, kept
+
+    def compute_intraday(
+        body: RuleCandidatesRequest, ledgers: JournalStore, chosen: list[Trade]
+    ) -> dict[str, Any]:
+        trades = intraday_trades(ledgers, chosen)
+        needed = sessions_needed(trades)
+        count = request_count(needed)
+        if count > MAX_INTRADAY_REQUESTS:
+            raise SelectionError(
+                f"this would read {count} sessions of 5-minute bars (one request each); "
+                f"at most {MAX_INTRADAY_REQUESTS}: choose fewer instruments or a shorter period"
+            )
+        cutoff = now()
+        cache: dict[tuple[str, date], Any] = {}
+        blocks: dict[tuple[str, Any], Block] = {}
+        failures: dict[str, list[str]] = {}
+        for instrument_id, day, previous in needed:
+            try:
+                loaded, today = load_session(instrument_id, day, cutoff, cache)
+                before = load_session(instrument_id, previous, cutoff, cache)[1] if previous else []
+            except (MarketDataError, InvalidBarsQueryError, LookupError, ValueError) as exc:
+                failures.setdefault(instrument_id, []).append(str(exc)[:200])
+                continue
+            if not today:
+                continue
+            series = before + today
+            blocks[(instrument_id, day)] = Block(
+                instrument_id=instrument_id,
+                session=day,
+                bars=[
+                    Bar(
+                        b.time,
+                        float(b.open),
+                        float(b.high),
+                        float(b.low),
+                        float(b.close),
+                        float(b.volume),
+                    )
+                    for b in series
+                ],
+                ends=[b.end for b in series],
+                first_index=len(before),
+                zone=loaded.time_zone,
+                source=",".join(loaded.pin.get("source_ids", [])) or "unknown",
+            )
+        skipped = [
+            {
+                "instrument_id": instrument_id,
+                "reason": f"{len(reasons)} session(s) failed: {reasons[0]}",
+            }
+            for instrument_id, reasons in sorted(failures.items())
+        ]
+        return infer_intraday(trades, blocks, skipped)
+
     def compute(body: RuleCandidatesRequest) -> dict[str, Any]:
         ledgers, review = journal(), store()
         assert ledgers is not None and review is not None
         chosen, account = select(trades_of(ledgers, review), body)
+        if body.timeframe == "5m":
+            if body.ledger != "broker":
+                raise SelectionError(
+                    "5-minute snapshots need the broker's order time: use the broker ledger"
+                )
+            instruments_5m = {t.instrument_id for t in chosen}
+            if len(instruments_5m) > MAX_INSTRUMENTS:
+                raise SelectionError(
+                    f"the selection has {len(instruments_5m)} instruments; choose at most "
+                    f"{MAX_INSTRUMENTS} (instrument_ids or a shorter period)"
+                )
+            return wrap(body, account, chosen, now(), compute_intraday(body, ledgers, chosen))
         inputs = [trade_input(t) for t in chosen]
         entries = entries_of(inputs)
         instruments = sorted({e.instrument_id for e in entries})
@@ -186,7 +319,44 @@ def register_rule_candidate_routes(
                 )
             except (MarketDataError, InvalidBarsQueryError, LookupError, ValueError) as exc:
                 skipped.append({"instrument_id": instrument_id, "reason": str(exc)[:300]})
-        result = infer(inputs, bars, skipped)
+        return wrap(body, account, chosen, cutoff, infer(inputs, bars, skipped))
+
+    def estimate(body: RuleCandidatesRequest) -> dict[str, Any]:
+        ledgers, review = journal(), store()
+        assert ledgers is not None and review is not None
+        chosen, account = select(trades_of(ledgers, review), body)
+        instruments = sorted({t.instrument_id for t in chosen})
+        if body.timeframe == "5m":
+            if body.ledger != "broker":
+                raise SelectionError(
+                    "5-minute snapshots need the broker's order time: use the broker ledger"
+                )
+            trades = intraday_trades(ledgers, chosen)
+            requests = request_count(sessions_needed(trades))
+            timed = sum(1 for t in trades if t.long and t.ordered_at is not None)
+            untimed = sum(1 for t in trades if t.long and t.ordered_at is None)
+        else:
+            requests, timed, untimed = len(instruments), 0, 0
+        return {
+            "kind": "rule_candidates_estimate",
+            "schema_version": "0.1",
+            "timeframe": body.timeframe,
+            "account_ref": account,
+            "trade_count": len(chosen),
+            "instrument_count": len(instruments),
+            "bar_requests": requests,
+            "max_bar_requests": MAX_INTRADAY_REQUESTS if body.timeframe == "5m" else None,
+            "timed_long_trades": timed,
+            "untimed_long_trades": untimed,
+        }
+
+    def wrap(
+        body: RuleCandidatesRequest,
+        account: str | None,
+        chosen: list[Trade],
+        cutoff: datetime,
+        result: dict[str, Any],
+    ) -> dict[str, Any]:
         return {
             "kind": "rule_candidates_response",
             "schema_version": "0.1",
@@ -222,6 +392,19 @@ def register_rule_candidate_routes(
             return blocked
         try:
             document = compute(body)
+        except SelectionError as exc:
+            return error_response(request, 422, "invalid_selection", str(exc))
+        validate_document(document)
+        return JSONResponse(content=document)
+
+    @application.post("/v1/review/rule-candidates/estimate", response_model=None)
+    def estimate_candidates(request: Request, body: RuleCandidatesRequest) -> Response:
+        """How many bar requests a run would make; nothing is fetched."""
+        blocked = ready(request)
+        if blocked is not None:
+            return blocked
+        try:
+            document = estimate(body)
         except SelectionError as exc:
             return error_response(request, 422, "invalid_selection", str(exc))
         validate_document(document)

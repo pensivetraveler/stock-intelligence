@@ -3922,3 +3922,10 @@
   - 한국 종목 일부가 "daily data violates the contract: response bar must lie within the requested coverage range"로 빠졌다. 일봉을 UTC 자정 범위로 요청했기 때문이다. 일봉 백테스트와 같은 `load_instrument`(거래소 세션 창)로 바꿨다.
   - 상위 후보가 거의 같은 조건에 의미 없는 조건(RSI ≥ 8.99, 거래량 비율 ≥ 0.099 등)만 덧붙인 변형으로 채워졌다. 조건은 점수를 0.02 이상 올릴 때만 덧붙이고, 하위 집합보다 0.02 이상 낫지 않으면 뺀다.
 - **검증:** `tests/review` 63건 통과. 고친 뒤 실제 장부 재실행은 상주 API 재배포 뒤.
+
+## 2026-12-04 규칙 후보 5분봉 스냅숏 — ADR 0064 2단계 후속(mondash 550)
+
+- **한 일:** 규칙 후보에 `timeframe: "5m"`을 더했다. 증권사 주문 시각 직전에 확정된 5분봉과, 같은 날 다른 순간을 비교한다. 요청 수를 미리 세는 `POST /v1/review/rule-candidates/estimate`를 두었고, 한 실행은 300번까지만 허용한다. 화면에 판단 시점 선택과 "요청 수 세기"를 더했다.
+- **장부 시각 확인(12-04):** 키움 미국 체결은 `reported_fill_time`이다(주문당 체결 시각 1개, 처음인지 마지막인지 모름). 주문 시각이 초 단위로 있다. 키움 국내 1,423건은 시각이 없다(`not_reported`). 토스는 `reported_last_fill`(주문의 마지막 체결)이고 주문 시각이 있다. 그래서 판단 시점을 주문 시각으로 둔다.
+- **검증:** `tests/review/test_rule_inference_intraday.py`(주문 직전 거래량 봉 찾기, 시각 없는 주문·장전 주문 수 보고, 형성 중 봉 미사용), API 테스트(요청 수 세기·5분봉 실행·수동 장부 거부), `TradeReviewScreen.test.tsx`.
+- **남은 것:** 실제 장부 실행. 요청 수가 수백 번이라 범위를 사용자와 정한다.
