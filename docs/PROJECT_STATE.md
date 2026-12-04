@@ -3937,6 +3937,13 @@
 - **시험:** `tests/screening/test_surge_hold.py` 1개 추가(새 고가로 다시 셈·만료·구간과 함께 끝남), fixture 두 개 갱신. `./scripts/verify.sh` 결과는 PR에 적는다.
 - **남은 것:** 모의 원장에서 10종목 셈 지표(무인 판정 기준 포함)는 7단계 흐름 기록이 생길 때. 창 하나에서 불일치가 나오면 리셋할지 미정.
 
+## 2026-12-04 Webull L2 화면 캡처·OCR 한시 시험 스크립트(ADR 0065, 대시보드 572)
+
+- **승인:** 사용자 "계획대로 승인. 결과물은 script 형태로. OCR 판독 역시도 script화 필요"(12-04). 시험 기간은 2026-12-07~12-18이다.
+- **한 일:** `scripts/webull_l2/vision_ocr.swift`(창 목록과 Apple Vision OCR), `scripts/webull_l2/webull_l2.py`(windows·once·ocr·run·report·purge-images). 출처는 `webull_screen_ocr`, 시각은 캡처 근사, 저장은 저장소 밖 SQLite다. 시험일·정규장(공용 달력, 조기 마감 포함)에만 캡처하고, 끝나는 날 뒤에는 거절한다.
+- **시험:** `tests/scripts/test_webull_l2.py` 8개(줄 묶기, 합쳐진 상자 나누기, 숫자, 가운데 분할·템플릿 판독, 기간 검사, 저장·이미지 삭제). 합성 이미지로 Swift OCR을 확인했다(한 장 약 0.5초).
+- **확인 못 한 것:** 실제 Webull Level 2 화면의 모양(단계 수, MPID, 주문 수 표시). 첫 `once` 캡처로 보고 열 템플릿을 정한다.
+
 ## 2026-12-04 규칙 후보 5분봉: 시간외 포함 — ADR 0064 2단계 후속(mondash 576)
 
 - **한 일:** 5분봉 규칙 후보에 `extended_hours`를 더했다. 장전·정규장·장후 5분봉을 세션당 요청 1번으로 읽고, 응답에 `session_scope`를 적는다. 화면에 "장전·장후 봉 포함" 선택을 더했고, 백테스트는 정규장 봉만 쓴다는 안내를 붙였다.
