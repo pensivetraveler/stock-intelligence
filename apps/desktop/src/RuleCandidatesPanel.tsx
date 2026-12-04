@@ -34,6 +34,7 @@ export function RuleCandidatesPanel({ api }: { api: ReviewApi }) {
   const [toDate, setToDate] = useState("");
   const [symbols, setSymbols] = useState("");
   const [timeframe, setTimeframe] = useState<"1d" | "5m">("1d");
+  const [extended, setExtended] = useState(false);
   const [estimate, setEstimate] = useState<RuleCandidatesEstimate | null>(null);
   const [result, setResult] = useState<RuleCandidatesResponse | null>(null);
   const [asked, setAsked] = useState<RuleCandidatesRequest | null>(null);
@@ -50,6 +51,7 @@ export function RuleCandidatesPanel({ api }: { api: ReviewApi }) {
   const request = (): RuleCandidatesRequest => ({
     ledger,
     timeframe,
+    ...(timeframe === "5m" && extended ? { extendedHours: true } : {}),
     ...(account.trim() ? { accountRef: account.trim() } : {}),
     ...(fromDate ? { fromDate } : {}),
     ...(toDate ? { toDate } : {}),
@@ -146,6 +148,19 @@ export function RuleCandidatesPanel({ api }: { api: ReviewApi }) {
             <option value="5m">{t("rcand.timeframe.5m")}</option>
           </select>
         </label>
+        {timeframe === "5m" ? (
+          <label>
+            <input
+              type="checkbox"
+              checked={extended}
+              onChange={(event) => {
+                setExtended(event.target.checked);
+                setEstimate(null);
+              }}
+            />
+            {t("rcand.extended")}
+          </label>
+        ) : null}
         <label>
           {t("rcand.account")}
           <input
@@ -225,6 +240,9 @@ export function RuleCandidatesPanel({ api }: { api: ReviewApi }) {
             <Notice tone="caution">
               {t("rcand.explanatory", { min: result.min_entries })}
             </Notice>
+          ) : null}
+          {result.session_scope === "extended" ? (
+            <p className="workspace-note">{t("rcand.extendedNote")}</p>
           ) : null}
           {result.left_out?.length ? (
             <p className="workspace-note">

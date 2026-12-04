@@ -3936,3 +3936,9 @@
 - **변경:** `surge_hold.window_levels`에 `cover_start`·`cover_day`, `short_cover` 요약(start·day·status·ends_on·new_highs). 계약 `surge_hold_windows`·`surge_hold_series`에 필드 추가. 명령 표 `cover` 열. ADR 0060·0057, 실계좌 주문 런북 §5 표.
 - **시험:** `tests/screening/test_surge_hold.py` 1개 추가(새 고가로 다시 셈·만료·구간과 함께 끝남), fixture 두 개 갱신. `./scripts/verify.sh` 결과는 PR에 적는다.
 - **남은 것:** 모의 원장에서 10종목 셈 지표(무인 판정 기준 포함)는 7단계 흐름 기록이 생길 때. 창 하나에서 불일치가 나오면 리셋할지 미정.
+
+## 2026-12-04 규칙 후보 5분봉: 시간외 포함 — ADR 0064 2단계 후속(mondash 576)
+
+- **한 일:** 5분봉 규칙 후보에 `extended_hours`를 더했다. 장전·정규장·장후 5분봉을 세션당 요청 1번으로 읽고, 응답에 `session_scope`를 적는다. 화면에 "장전·장후 봉 포함" 선택을 더했고, 백테스트는 정규장 봉만 쓴다는 안내를 붙였다.
+- **이유:** 키움 2026년 5분봉 실행에서 정규장 밖 주문이 진입의 약 1/3이라 빠졌다(사용자 결정: 포함).
+- **검증:** API 테스트(장전 주문이 정규장만으로는 0건, 시간외로는 전부 들어감, 일봉에서 시간외 거부), `TradeReviewScreen.test.tsx`.

@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Annotated, Any, Literal
 
 from fastapi import FastAPI, Request
@@ -19,12 +20,12 @@ from starlette.responses import Response
 
 from packages.contracts.validator import validate_document
 from services.api.journal_routes import ErrorResponse
-from services.backtest.data import GetBars, load_instrument
+from services.backtest.data import EngineBar, GetBars, load_instrument
 from services.backtest.indicators import Bar
 from services.backtest.strategy import StrategyError
 from services.journal.store import JournalStore
 from services.market_data.instruments import calendar_for
-from services.market_data.provider import InvalidBarsQueryError, MarketDataError
+from services.market_data.provider import BarsQuery, InvalidBarsQueryError, MarketDataError
 from services.review.report import _sessions_before, _window
 from services.review.rule_inference import (
     MAX_INSTRUMENTS,
@@ -60,6 +61,8 @@ class RuleCandidatesRequest(BaseModel):
     # "1d": the previous session's daily bar; "5m": the last 5-minute bar before the
     # broker's order time (broker ledger only).
     timeframe: Literal["1d", "5m"] = "1d"
+    # With "5m": read the whole extended-hours window (pre, regular, post) of each session.
+    extended_hours: bool = False
 
 
 class RuleCandidateSaveRequest(RuleCandidatesRequest):
@@ -217,13 +220,53 @@ def register_rule_candidate_routes(
         days = {(i, d) for i, d, _p in needed} | {(i, p) for i, _d, p in needed if p}
         return len(days)
 
+    def load_extended(instrument_id: str, day: date) -> Any:
+        """One session's 5-minute bars from pre-market open to after-market close."""
+        assert get_bars is not None
+        window = _window(instrument_id, day)
+        if window is None:
+            raise InvalidBarsQueryError(f"{instrument_id} has no session on {day}")
+        result = get_bars()(
+            BarsQuery(instrument_id, "5m", window.pre_open_utc, window.post_close_utc)
+        )
+
+        def epoch(text: object) -> int:
+            return int(datetime.fromisoformat(str(text).replace("Z", "+00:00")).timestamp())
+
+        bars = [
+            EngineBar(
+                time=epoch(b["interval_start_utc"]),
+                end=epoch(b["interval_end_utc"]),
+                open=Decimal(str(b["open"])),
+                high=Decimal(str(b["high"])),
+                low=Decimal(str(b["low"])),
+                close=Decimal(str(b["close"])),
+                volume=Decimal(str(b["volume"])),
+                final=bool(b.get("is_final", True)),
+            )
+            for b in sorted(result.bars, key=lambda b: str(b["interval_start_utc"]))
+        ]
+        return SimpleNamespace(
+            bars=bars,
+            time_zone=calendar_for(instrument_id).zone.key,
+            pin={"source_ids": [str(result.coverage.get("source_id", "unknown"))]},
+        )
+
     def load_session(
-        instrument_id: str, day: date, cutoff: datetime, cache: dict[tuple[str, date], Any]
+        instrument_id: str,
+        day: date,
+        cutoff: datetime,
+        cache: dict[tuple[str, date], Any],
+        extended: bool = False,
     ) -> Any:
         key = (instrument_id, day)
         if key not in cache:
             assert get_bars is not None
-            cache[key] = load_instrument(get_bars(), instrument_id, "5m", day, day, max_sessions=1)
+            cache[key] = (
+                load_extended(instrument_id, day)
+                if extended
+                else load_instrument(get_bars(), instrument_id, "5m", day, day, max_sessions=1)
+            )
         loaded = cache[key]
         limit = int(cutoff.timestamp())
         kept = [bar for bar in loaded.bars if bar.final and bar.end <= limit]
@@ -246,8 +289,13 @@ def register_rule_candidate_routes(
         failures: dict[str, list[str]] = {}
         for instrument_id, day, previous in needed:
             try:
-                loaded, today = load_session(instrument_id, day, cutoff, cache)
-                before = load_session(instrument_id, previous, cutoff, cache)[1] if previous else []
+                extended = body.extended_hours
+                loaded, today = load_session(instrument_id, day, cutoff, cache, extended)
+                before = (
+                    load_session(instrument_id, previous, cutoff, cache, extended)[1]
+                    if previous
+                    else []
+                )
             except (MarketDataError, InvalidBarsQueryError, LookupError, ValueError) as exc:
                 failures.setdefault(instrument_id, []).append(str(exc)[:200])
                 continue
@@ -280,11 +328,15 @@ def register_rule_candidate_routes(
             }
             for instrument_id, reasons in sorted(failures.items())
         ]
-        return infer_intraday(trades, blocks, skipped)
+        return infer_intraday(
+            trades, blocks, skipped, "extended" if body.extended_hours else "regular"
+        )
 
     def compute(body: RuleCandidatesRequest) -> dict[str, Any]:
         ledgers, review = journal(), store()
         assert ledgers is not None and review is not None
+        if body.extended_hours and body.timeframe != "5m":
+            raise SelectionError("extended hours apply to 5-minute snapshots only")
         chosen, account = select(trades_of(ledgers, review), body)
         if body.timeframe == "5m":
             if body.ledger != "broker":

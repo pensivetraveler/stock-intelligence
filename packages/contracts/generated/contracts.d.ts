@@ -14963,6 +14963,10 @@ export interface RuleCandidatesResponse {
     count: number;
   }[];
   bar_sources?: string[];
+  /**
+   * 5m only: regular-session bars, or extended hours too (backtests run on regular-session bars).
+   */
+  session_scope?: "regular" | "extended";
 }
 export interface RuleCandidateSelection {
   ledger: "manual" | "imported" | "broker";

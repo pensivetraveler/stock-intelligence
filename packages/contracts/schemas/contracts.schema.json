@@ -17087,6 +17087,10 @@
           "items": {
             "type": "string"
           }
+        },
+        "session_scope": {
+          "enum": ["regular", "extended"],
+          "description": "5m only: regular-session bars, or extended hours too (backtests run on regular-session bars)."
         }
       }
     },
