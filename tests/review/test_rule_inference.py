@@ -86,7 +86,8 @@ def test_finds_the_volume_spike_before_each_entry_with_the_engine_numbers() -> N
     assert result["explanatory_only"] is False
     assert result["fit_until"] is not None
     best = result["candidates"][0]
-    assert "volume_avg20" in {c["feature"] for c in best["conditions"]}
+    # Nothing is padded on: a condition that barely raises the score is not added.
+    assert [c["feature"] for c in best["conditions"]] == ["volume_avg20"]
     assert best["fit"]["recall"] == "1.0000"
     assert float(best["fit"]["control_rate"]) < 0.05
     # The later 30% only checks the thresholds the first 70% chose.

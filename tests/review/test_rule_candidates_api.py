@@ -38,6 +38,7 @@ SPIKES = {business_days(d - timedelta(days=6), d - timedelta(days=1))[-1] for d 
 @dataclass
 class Result:
     bars: list[dict[str, Any]]
+    coverage: dict[str, Any]
 
 
 def fake_bars(query: Any) -> Result:
@@ -61,7 +62,15 @@ def fake_bars(query: Any) -> Result:
                 "is_final": True,
             }
         )
-    return Result(out)
+    coverage = {
+        "missing_intervals": [],
+        "expected_interval_count": len(out),
+        "adjustment": "raw",
+        "source_id": "fake",
+        "source_feed_scope": "test",
+        "dataset_revision": "fake-1",
+    }
+    return Result(out, coverage)
 
 
 def round_trips(account: str, days: list[date]) -> list[dict[str, Any]]:
