@@ -100,7 +100,9 @@ export type StockIntelligenceWorkstationContractsV01 =
   | ScreeningFlowWatch
   | ScreeningScript
   | ScreeningLevels
-  | ScreeningScriptList;
+  | ScreeningScriptList
+  | RuleCandidatesResponse
+  | RuleCandidateProvenance;
 export type SchemaVersion = "0.1";
 export type Identifier = string;
 export type UtcTimestamp = string;
@@ -14884,4 +14886,97 @@ export interface ScreeningScriptList {
     status: "unsupported" | "stage2_excluded" | "no_strategy" | "error";
     reason: string;
   }[];
+}
+/**
+ * Rule candidates inferred from one ledger's trades (ADR 0064 §4). Script only; explanatory_only below min_entries.
+ */
+export interface RuleCandidatesResponse {
+  kind: "rule_candidates_response";
+  schema_version: SchemaVersion;
+  created_at_utc: string;
+  selection: RuleCandidateSelection;
+  inference_version: string;
+  timeframe: "1d";
+  snapshot: "previous_session_close";
+  entries: number;
+  min_entries: number;
+  explanatory_only: boolean;
+  fit_until: string | null;
+  features: {
+    key: string;
+    label: string;
+    status: "used" | "excluded";
+    reason: string | null;
+  }[];
+  skipped: {
+    instrument_id: string;
+    reason: string;
+  }[];
+  exit: {
+    closed_trades: number;
+    take_profit_pct: string | null;
+    stop_loss_pct: string | null;
+    median_holding_days: string | null;
+  };
+  candidates: {
+    label: string;
+    /**
+     * @minItems 1
+     */
+    conditions: [RuleCandidateCondition, ...RuleCandidateCondition[]];
+    fit_score: string;
+    definition: {
+      type: "rules";
+      entry: {
+        [k: string]: unknown;
+      };
+      [k: string]: unknown;
+    };
+    fit: RuleCandidateMetrics;
+    check: RuleCandidateMetrics | null;
+  }[];
+}
+export interface RuleCandidateSelection {
+  ledger: "manual" | "imported" | "broker";
+  account_ref: string | null;
+  from_date: string | null;
+  to_date: string | null;
+  instrument_ids: string[] | null;
+  trade_count: number;
+  trade_ids: string[];
+}
+export interface RuleCandidateCondition {
+  feature: string;
+  op: "gte" | "lte";
+  threshold: string;
+  label: string;
+}
+export interface RuleCandidateMetrics {
+  entries: number;
+  caught: number;
+  recall: string | null;
+  control_days: number;
+  control_fired: number;
+  control_rate: string | null;
+}
+/**
+ * Where a strategy saved from trade rule candidates came from (ADR 0064 §4).
+ */
+export interface RuleCandidateProvenance {
+  kind: "rule_candidate_provenance";
+  schema_version: SchemaVersion;
+  strategy_id: string;
+  strategy_version: number;
+  saved_at_utc: string;
+  source: "own_trades";
+  inference_version: string;
+  selection: RuleCandidateSelection;
+  entries: number;
+  fit_until: string | null;
+  candidate: {
+    label: string;
+    conditions: RuleCandidateCondition[];
+    fit: RuleCandidateMetrics;
+    check: RuleCandidateMetrics | null;
+  };
 }

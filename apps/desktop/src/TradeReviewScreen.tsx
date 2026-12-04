@@ -18,6 +18,7 @@ import {
 } from "./review-api";
 import { ChecksBar } from "./ChecksBar";
 import { PeriodReview } from "./PeriodReview";
+import { RuleCandidatesPanel } from "./RuleCandidatesPanel";
 import { PrincipleCheck } from "./PrincipleCheck";
 import { PrinciplesPanel } from "./PrinciplesPanel";
 import { ReviewSettingsPanel } from "./ReviewSettingsPanel";
@@ -104,6 +105,7 @@ export function TradeReviewScreen({
   const [moreFilters, setMoreFilters] = useState(false);
   const [principlesOpen, setPrinciplesOpen] = useState(false);
   const [periodOpen, setPeriodOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
   // Bumped when principles are saved, so the open trade's check reloads.
   const [principlesSaved, setPrinciplesSaved] = useState(0);
 
@@ -232,9 +234,23 @@ export function TradeReviewScreen({
             type="button"
             className="tb-button"
             aria-pressed={periodOpen}
-            onClick={() => setPeriodOpen(!periodOpen)}
+            onClick={() => {
+              setPeriodOpen(!periodOpen);
+              setRulesOpen(false);
+            }}
           >
             {t("rv.period")}
+          </button>
+          <button
+            type="button"
+            className="tb-button"
+            aria-pressed={rulesOpen}
+            onClick={() => {
+              setRulesOpen(!rulesOpen);
+              setPeriodOpen(false);
+            }}
+          >
+            {t("rv.ruleCandidates")}
           </button>
           <button
             type="button"
@@ -275,7 +291,9 @@ export function TradeReviewScreen({
             <ReviewSettingsPanel api={api} today={today} />
           </div>
         ) : null}
-        {periodOpen ? (
+        {rulesOpen ? (
+          <RuleCandidatesPanel api={api} />
+        ) : periodOpen ? (
           <PeriodReview
             api={api}
             today={today}
