@@ -102,7 +102,8 @@ export type StockIntelligenceWorkstationContractsV01 =
   | ScreeningLevels
   | ScreeningScriptList
   | RuleCandidatesResponse
-  | RuleCandidateProvenance;
+  | RuleCandidateProvenance
+  | RuleCandidatesEstimate;
 export type SchemaVersion = "0.1";
 export type Identifier = string;
 export type UtcTimestamp = string;
@@ -14918,8 +14919,8 @@ export interface RuleCandidatesResponse {
   created_at_utc: string;
   selection: RuleCandidateSelection;
   inference_version: string;
-  timeframe: "1d";
-  snapshot: "previous_session_close";
+  timeframe: "1d" | "5m";
+  snapshot: "previous_session_close" | "last_bar_before_order";
   entries: number;
   min_entries: number;
   explanatory_only: boolean;
@@ -14957,6 +14958,11 @@ export interface RuleCandidatesResponse {
     fit: RuleCandidateMetrics;
     check: RuleCandidateMetrics | null;
   }[];
+  left_out?: {
+    reason: string;
+    count: number;
+  }[];
+  bar_sources?: string[];
 }
 export interface RuleCandidateSelection {
   ledger: "manual" | "imported" | "broker";
@@ -15001,4 +15007,19 @@ export interface RuleCandidateProvenance {
     fit: RuleCandidateMetrics;
     check: RuleCandidateMetrics | null;
   };
+}
+/**
+ * How many bar requests a rule-candidate run would make (ADR 0064 §4); nothing is fetched.
+ */
+export interface RuleCandidatesEstimate {
+  kind: "rule_candidates_estimate";
+  schema_version: SchemaVersion;
+  timeframe: "1d" | "5m";
+  account_ref: string | null;
+  trade_count: number;
+  instrument_count: number;
+  bar_requests: number;
+  max_bar_requests: number | null;
+  timed_long_trades: number;
+  untimed_long_trades: number;
 }

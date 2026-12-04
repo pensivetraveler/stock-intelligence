@@ -107,6 +107,12 @@ FEATURES: tuple[Feature, ...] = (
 BY_KEY = {feature.key: feature for feature in FEATURES}
 
 
+def register_features(features: Sequence[Feature]) -> None:
+    """Make another feature list's keys known to the condition helpers."""
+    for feature in features:
+        BY_KEY[feature.key] = feature
+
+
 class InferenceError(ValueError):
     """The selection cannot be inferred from (not one bad instrument)."""
 
@@ -273,11 +279,16 @@ def _split(instruments: Mapping[str, _Instrument]) -> tuple[_Sets, date | None]:
 class _Values:
     """Feature values of every point, computed once."""
 
-    def __init__(self, instruments: Mapping[str, _Instrument], points: Sequence[_Point]) -> None:
+    def __init__(
+        self,
+        instruments: Mapping[str, _Instrument],
+        points: Sequence[_Point],
+        features: Sequence[Feature] = FEATURES,
+    ) -> None:
         self._values: dict[tuple[str, str, int], float | None] = {}
         for point in points:
             item = instruments[point.instrument]
-            for feature in FEATURES:
+            for feature in features:
                 self._values[(feature.key, point.instrument, point.index)] = _feature_value(
                     item, feature, point.index
                 )
@@ -441,13 +452,36 @@ def infer(
                 }
             )
         instruments[instrument_id] = item
+    return candidates_for(
+        instruments,
+        exit_levels(trades),
+        skipped_list,
+        FEATURES,
+        timeframe="1d",
+        snapshot="previous_session_close",
+        warmup_unit="sessions",
+    )
+
+
+def candidates_for(
+    instruments: Mapping[str, _Instrument],
+    levels: dict[str, Any],
+    skipped_list: list[dict[str, str]],
+    feature_list: Sequence[Feature],
+    *,
+    timeframe: str,
+    snapshot: str,
+    warmup_unit: str,
+    extra: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Search, validate and report, for prepared instruments (daily or intraday)."""
     sets, cut = _split(instruments)
     all_points = sets.fit + sets.check
-    values = _Values(instruments, all_points)
+    values = _Values(instruments, all_points, feature_list)
     fit_positives = [p for p in sets.fit if p.positive]
     features: list[dict[str, Any]] = []
     usable = []
-    for feature in FEATURES:
+    for feature in feature_list:
         missing = sum(values.get(feature.key, p) is None for p in fit_positives)
         share = missing / len(fit_positives) if fit_positives else 1.0
         if share > MAX_MISSING_SHARE:
@@ -457,7 +491,7 @@ def infer(
                     "label": feature.label,
                     "status": "excluded",
                     "reason": f"no value at {missing} of {len(fit_positives)} entries "
-                    f"(warm-up {feature.warmup} sessions)",
+                    f"(warm-up {feature.warmup} {warmup_unit})",
                 }
             )
         else:
@@ -465,7 +499,6 @@ def infer(
             features.append(
                 {"key": feature.key, "label": feature.label, "status": "used", "reason": None}
             )
-    levels = exit_levels(trades)
     candidates = []
     for score, conditions in search(usable, values, sets.fit)[:TOP_CANDIDATES]:
         draft: dict[str, Any] = {
@@ -499,16 +532,19 @@ def infer(
     count = len(fit_positives) + sum(p.positive for p in sets.check)
     return {
         "inference_version": INFERENCE_VERSION,
-        "timeframe": "1d",
-        "snapshot": "previous_session_close",
+        "timeframe": timeframe,
+        "snapshot": snapshot,
         "entries": count,
         "min_entries": MIN_ENTRIES,
         "explanatory_only": count < MIN_ENTRIES,
-        "fit_until": None if cut is None else cut.isoformat(),
+        "fit_until": None
+        if cut is None
+        else (cut.date() if isinstance(cut, datetime) else cut).isoformat(),
         "features": features,
         "skipped": skipped_list,
         "exit": levels,
         "candidates": candidates,
+        **(extra or {}),
     }
 
 

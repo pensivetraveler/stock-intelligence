@@ -16,6 +16,7 @@ from services.api.main import create_app
 from services.backtest.jobs import BacktestRunner
 from services.backtest.store import BacktestStore
 from services.journal.store import JournalStore
+from services.review.report import _window
 from services.review.store import ReviewStore
 from tests.agents.test_review_agent import broker
 
@@ -41,7 +42,46 @@ class Result:
     coverage: dict[str, Any]
 
 
+def fake_intraday(query: Any) -> Result:
+    """5-minute bars over the query window; the bar ending at 15:00 UTC on entry days
+    (just before each 15:00 order) trades six times the usual volume."""
+    out = []
+    start = query.start_utc
+    n = 0
+    while start + timedelta(minutes=5) <= query.end_utc:
+        end = start + timedelta(minutes=5)
+        spike = end.hour == 15 and end.minute == 0 and end.date() in ENTRY_DAYS
+        price = 100 + (n % 5) * 0.1
+        out.append(
+            {
+                "interval_start_utc": start.isoformat().replace("+00:00", "Z"),
+                "interval_end_utc": end.isoformat().replace("+00:00", "Z"),
+                "open": str(price),
+                "high": str(price + 0.2),
+                "low": str(price - 0.2),
+                "close": str(price),
+                "volume": "6000" if spike else str(1000 + (n % 7) * 30),
+                "is_final": True,
+            }
+        )
+        start, n = end, n + 1
+    return Result(out, coverage(len(out)))
+
+
+def coverage(count: int) -> dict[str, Any]:
+    return {
+        "missing_intervals": [],
+        "expected_interval_count": count,
+        "adjustment": "raw",
+        "source_id": "fake",
+        "source_feed_scope": "test",
+        "dataset_revision": "fake-1",
+    }
+
+
 def fake_bars(query: Any) -> Result:
+    if query.timeframe == "5m":
+        return fake_intraday(query)
     out = []
     price = 100.0
     for n, day in enumerate(business_days(query.start_utc.date(), query.end_utc.date())):
@@ -62,15 +102,7 @@ def fake_bars(query: Any) -> Result:
                 "is_final": True,
             }
         )
-    coverage = {
-        "missing_intervals": [],
-        "expected_interval_count": len(out),
-        "adjustment": "raw",
-        "source_id": "fake",
-        "source_feed_scope": "test",
-        "dataset_revision": "fake-1",
-    }
-    return Result(out, coverage)
+    return Result(out, coverage(len(out)))
 
 
 def round_trips(account: str, days: list[date]) -> list[dict[str, Any]]:
@@ -191,3 +223,38 @@ def test_mixed_accounts_and_empty_selections_are_refused(
     assert one.status_code == 200
     assert one.json()["entries"] == 5
     assert empty.status_code == 422
+
+
+def test_five_minute_snapshot_uses_the_order_time_and_counts_requests_first(
+    setup: tuple[TestClient, JournalStore, ReviewStore],
+) -> None:
+    client, journal, _review = setup
+    for document in round_trips("toss-1", ENTRY_DAYS):
+        journal.record_broker_execution(document)
+    body = {"ledger": "broker", "timeframe": "5m"}
+
+    estimate = client.post("/v1/review/rule-candidates/estimate", json=body)
+    response = client.post("/v1/review/rule-candidates", json=body)
+    manual = client.post(
+        "/v1/review/rule-candidates/estimate", json={"ledger": "manual", "timeframe": "5m"}
+    )
+
+    assert estimate.status_code == 200, estimate.text
+    validate_document(estimate.json())
+    # Each entry session plus the session before it; exchange holidays have no session.
+    sessions = [d for d in ENTRY_DAYS if _window("us:aapl:xnas:2026", d) is not None]
+    assert len(sessions) < 35
+    assert estimate.json()["bar_requests"] == 2 * len(sessions)
+    assert estimate.json()["timed_long_trades"] == 35
+    assert response.status_code == 200, response.text
+    document = response.json()
+    validate_document(document)
+    assert (document["timeframe"], document["entries"]) == ("5m", len(sessions))
+    assert document["left_out"] == [
+        {"reason": "outside the regular session or no bars", "count": 35 - len(sessions)}
+    ]
+    assert document["bar_sources"] == ["us:aapl:xnas:2026: fake"]
+    best = document["candidates"][0]
+    assert best["conditions"][0]["feature"] == "m5_volume_avg20"
+    assert best["fit"]["recall"] == "1.0000"
+    assert manual.status_code == 422
