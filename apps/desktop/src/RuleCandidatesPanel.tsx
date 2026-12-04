@@ -1,4 +1,7 @@
-import type { RuleCandidatesResponse } from "@siw/contracts/types";
+import type {
+  RuleCandidatesEstimate,
+  RuleCandidatesResponse,
+} from "@siw/contracts/types";
 import { useState } from "react";
 
 import { useI18n } from "./i18n";
@@ -30,6 +33,8 @@ export function RuleCandidatesPanel({ api }: { api: ReviewApi }) {
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [symbols, setSymbols] = useState("");
+  const [timeframe, setTimeframe] = useState<"1d" | "5m">("1d");
+  const [estimate, setEstimate] = useState<RuleCandidatesEstimate | null>(null);
   const [result, setResult] = useState<RuleCandidatesResponse | null>(null);
   const [asked, setAsked] = useState<RuleCandidatesRequest | null>(null);
   const [names, setNames] = useState<Record<number, string>>({});
@@ -42,29 +47,42 @@ export function RuleCandidatesPanel({ api }: { api: ReviewApi }) {
       error instanceof Error ? error.message : t("common.requestFailed"),
     );
 
+  const request = (): RuleCandidatesRequest => ({
+    ledger,
+    timeframe,
+    ...(account.trim() ? { accountRef: account.trim() } : {}),
+    ...(fromDate ? { fromDate } : {}),
+    ...(toDate ? { toDate } : {}),
+    ...(symbols.trim()
+      ? {
+          instrumentIds: symbols
+            .split(",")
+            .map((item) => item.trim())
+            .filter(Boolean),
+        }
+      : {}),
+  });
+
+  const count = () => {
+    setBusy(true);
+    setProblem(null);
+    api
+      .ruleCandidatesEstimate(request())
+      .then(setEstimate)
+      .catch(fail)
+      .finally(() => setBusy(false));
+  };
+
   const infer = () => {
-    const request: RuleCandidatesRequest = {
-      ledger,
-      ...(account.trim() ? { accountRef: account.trim() } : {}),
-      ...(fromDate ? { fromDate } : {}),
-      ...(toDate ? { toDate } : {}),
-      ...(symbols.trim()
-        ? {
-            instrumentIds: symbols
-              .split(",")
-              .map((item) => item.trim())
-              .filter(Boolean),
-          }
-        : {}),
-    };
+    const asking = request();
     setBusy(true);
     setProblem(null);
     setSaved(null);
     api
-      .ruleCandidates(request)
+      .ruleCandidates(asking)
       .then((response) => {
         setResult(response);
-        setAsked(request);
+        setAsked(asking);
         setNames({});
       })
       .catch(fail)
@@ -116,6 +134,19 @@ export function RuleCandidatesPanel({ api }: { api: ReviewApi }) {
           </select>
         </label>
         <label>
+          {t("rcand.timeframe")}
+          <select
+            value={timeframe}
+            onChange={(event) => {
+              setTimeframe(event.target.value as "1d" | "5m");
+              setEstimate(null);
+            }}
+          >
+            <option value="1d">{t("rcand.timeframe.1d")}</option>
+            <option value="5m">{t("rcand.timeframe.5m")}</option>
+          </select>
+        </label>
+        <label>
           {t("rcand.account")}
           <input
             value={account}
@@ -149,10 +180,26 @@ export function RuleCandidatesPanel({ api }: { api: ReviewApi }) {
         </label>
       </div>
       <div className="trade-actions">
+        <button type="button" disabled={busy} onClick={count}>
+          {t("rcand.estimate")}
+        </button>
         <button type="button" disabled={busy} onClick={infer}>
           {t("rcand.infer")}
         </button>
       </div>
+      {estimate ? (
+        <p className="workspace-note" role="status">
+          {t("rcand.estimated", {
+            requests: estimate.bar_requests,
+            instruments: estimate.instrument_count,
+            trades: estimate.trade_count,
+          })}
+          {estimate.max_bar_requests !== null &&
+          estimate.bar_requests > estimate.max_bar_requests
+            ? ` ${t("rcand.tooMany", { max: estimate.max_bar_requests })}`
+            : ""}
+        </p>
+      ) : null}
       {problem ? <Notice tone="fail">{problem}</Notice> : null}
       {saved ? (
         <Notice tone="need" role="status">
@@ -178,6 +225,19 @@ export function RuleCandidatesPanel({ api }: { api: ReviewApi }) {
             <Notice tone="caution">
               {t("rcand.explanatory", { min: result.min_entries })}
             </Notice>
+          ) : null}
+          {result.left_out?.length ? (
+            <p className="workspace-note">
+              {t("rcand.leftOut")}{" "}
+              {result.left_out
+                .map((item) => `${item.reason} ${item.count}`)
+                .join("; ")}
+            </p>
+          ) : null}
+          {result.bar_sources?.length ? (
+            <p className="workspace-note">
+              {t("rcand.sources")} {result.bar_sources.join("; ")}
+            </p>
           ) : null}
           {result.skipped.length ? (
             <p className="workspace-note">

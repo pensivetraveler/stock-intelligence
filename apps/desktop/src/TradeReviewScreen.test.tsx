@@ -266,6 +266,18 @@ function fakeApi(overrides: Partial<ReviewApi> = {}): ReviewApi {
     runChecks: vi.fn(async () => ({ ...checkStatus, queued: 3 })),
     makePeriodReview: vi.fn(async () => period),
     ruleCandidates: vi.fn(async () => candidates),
+    ruleCandidatesEstimate: vi.fn(async () => ({
+      kind: "rule_candidates_estimate" as const,
+      schema_version: "0.1" as const,
+      timeframe: "5m" as const,
+      account_ref: "toss-1",
+      trade_count: 40,
+      instrument_count: 3,
+      bar_requests: 80,
+      max_bar_requests: 300,
+      timed_long_trades: 40,
+      untimed_long_trades: 0,
+    })),
     saveRuleCandidate: vi.fn(async () => ({
       strategy: {
         kind: "backtest_strategy" as const,
@@ -871,6 +883,7 @@ describe("rule candidates from my trades (ADR 0064 stage 2)", () => {
     await waitFor(() =>
       expect(api.ruleCandidates).toHaveBeenCalledWith({
         ledger: "broker",
+        timeframe: "1d",
         accountRef: "toss-1",
       }),
     );
@@ -887,6 +900,7 @@ describe("rule candidates from my trades (ADR 0064 stage 2)", () => {
     await waitFor(() =>
       expect(api.saveRuleCandidate).toHaveBeenCalledWith({
         ledger: "broker",
+        timeframe: "1d",
         accountRef: "toss-1",
         candidateIndex: 0,
         name: "Volume spike",
@@ -915,5 +929,27 @@ describe("rule candidates from my trades (ADR 0064 stage 2)", () => {
     for (const button of screen.getAllByText("Save")) {
       expect(button).toBeDisabled();
     }
+  });
+});
+
+describe("rule candidates on 5-minute bars", () => {
+  it("counts the bar requests before running", async () => {
+    const api = fakeApi();
+    render(<RuleCandidatesPanel api={api} />);
+    fireEvent.change(screen.getByLabelText("Snapshot"), {
+      target: { value: "5m" },
+    });
+    fireEvent.click(screen.getByText("Count bar requests"));
+
+    await waitFor(() =>
+      expect(api.ruleCandidatesEstimate).toHaveBeenCalledWith({
+        ledger: "broker",
+        timeframe: "5m",
+      }),
+    );
+    expect(
+      await screen.findByText(/would make 80 bar request/),
+    ).toBeInTheDocument();
+    expect(api.ruleCandidates).not.toHaveBeenCalled();
   });
 });

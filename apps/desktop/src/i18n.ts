@@ -2254,6 +2254,16 @@ const en = {
   "rv.period": "Period review",
   "rv.ruleCandidates": "Rules from my trades",
   "rcand.title": "Rule candidates from my trades",
+  "rcand.timeframe": "Snapshot",
+  "rcand.timeframe.1d": "Daily: previous session's close",
+  "rcand.timeframe.5m": "5-minute: last bar before the order",
+  "rcand.estimate": "Count bar requests",
+  "rcand.estimated":
+    "This run would make {requests} bar request(s) for {instruments} instrument(s) and {trades} trade(s).",
+  "rcand.tooMany":
+    "That is over the limit of {max}: choose fewer instruments or a shorter period.",
+  "rcand.leftOut": "Entries left out:",
+  "rcand.sources": "Bar sources:",
   "rcand.note":
     "A script (no AI) compares the daily bars that had closed before each entry with days the same stock was not bought, and proposes rule conditions. Bars come from the configured market data provider. Saved candidates become strategies you can backtest; nothing places orders.",
   "rcand.account": "Account (needed when the ledger has several)",
@@ -4574,6 +4584,15 @@ const ko: Record<MessageKey, string> = {
   "rv.period": "기간 리뷰",
   "rv.ruleCandidates": "내 거래에서 규칙",
   "rcand.title": "내 거래에서 규칙 후보",
+  "rcand.timeframe": "판단 시점",
+  "rcand.timeframe.1d": "일봉: 전 거래일 종가",
+  "rcand.timeframe.5m": "5분봉: 주문 직전 확정 봉",
+  "rcand.estimate": "요청 수 세기",
+  "rcand.estimated":
+    "이 실행은 종목 {instruments}개·거래 {trades}건에 시세 요청 {requests}번이 듭니다.",
+  "rcand.tooMany": "한도 {max}번을 넘습니다. 종목을 줄이거나 기간을 좁히세요.",
+  "rcand.leftOut": "빠진 진입:",
+  "rcand.sources": "봉 출처:",
   "rcand.note":
     "스크립트(AI 없음)가 진입 전에 확정된 일봉을 같은 종목을 사지 않은 날과 비교해 규칙 조건을 제안합니다. 일봉은 설정된 시세 공급자에서 불러옵니다. 저장한 후보는 백테스트할 수 있는 전략이 되며, 주문은 하지 않습니다.",
   "rcand.account": "계좌(장부에 계좌가 여럿이면 필요)",

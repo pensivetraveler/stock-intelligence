@@ -308,6 +308,9 @@
     },
     {
       "$ref": "#/$defs/RuleCandidateProvenance"
+    },
+    {
+      "$ref": "#/$defs/RuleCandidatesEstimate"
     }
   ],
   "$defs": {
@@ -16780,10 +16783,10 @@
           "type": "string"
         },
         "timeframe": {
-          "const": "1d"
+          "enum": ["1d", "5m"]
         },
         "snapshot": {
-          "const": "previous_session_close"
+          "enum": ["previous_session_close", "last_bar_before_order"]
         },
         "entries": {
           "type": "integer",
@@ -16955,6 +16958,29 @@
               }
             }
           }
+        },
+        "left_out": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["reason", "count"],
+            "properties": {
+              "reason": {
+                "type": "string"
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        },
+        "bar_sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },
@@ -17046,6 +17072,74 @@
               ]
             }
           }
+        }
+      }
+    },
+    "RuleCandidatesEstimate": {
+      "description": "How many bar requests a rule-candidate run would make (ADR 0064 §4); nothing is fetched.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "schema_version",
+        "timeframe",
+        "account_ref",
+        "trade_count",
+        "instrument_count",
+        "bar_requests",
+        "max_bar_requests",
+        "timed_long_trades",
+        "untimed_long_trades"
+      ],
+      "properties": {
+        "kind": {
+          "const": "rule_candidates_estimate"
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "timeframe": {
+          "enum": ["1d", "5m"]
+        },
+        "account_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "trade_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "instrument_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "bar_requests": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_bar_requests": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "timed_long_trades": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "untimed_long_trades": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     }
