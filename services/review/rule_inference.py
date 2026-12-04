@@ -51,6 +51,9 @@ CONTROL_SESSIONS_BEFORE = 60
 WARMUP_SESSIONS = 250
 MAX_MISSING_SHARE = 0.10
 MIN_RECALL = 0.5
+# A condition is added only when it raises the score by at least this much: otherwise
+# the search pads candidates with conditions that hold almost always (RSI >= 9).
+MIN_GAIN = 0.02
 BEAM = 6
 MAX_CONDITIONS = 3
 TOP_CANDIDATES = 5
@@ -347,7 +350,7 @@ def search(
                 if key in used:
                     continue
                 best = _best_condition(key, values, points, conditions)
-                if best is None or best[0] <= score:
+                if best is None or best[0] < score + MIN_GAIN:
                     continue
                 combined = (*conditions, best[1])
                 signature = frozenset(c[0] for c in combined)
@@ -363,7 +366,7 @@ def search(
     kept: list[tuple[float, tuple[Condition, ...]]] = []
     for score, conditions in ranked:
         keys = {c[0] for c in conditions}
-        if any({c[0] for c in other} < keys and best >= score for best, other in kept):
+        if any({c[0] for c in other} < keys and best > score - MIN_GAIN for best, other in kept):
             continue
         kept.append((score, conditions))
     return kept

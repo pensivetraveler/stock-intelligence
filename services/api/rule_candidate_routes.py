@@ -19,19 +19,18 @@ from starlette.responses import Response
 
 from packages.contracts.validator import validate_document
 from services.api.journal_routes import ErrorResponse
-from services.backtest.data import GetBars
+from services.backtest.data import GetBars, load_instrument
 from services.backtest.indicators import Bar
 from services.backtest.strategy import StrategyError
 from services.journal.store import JournalStore
 from services.market_data.instruments import calendar_for
-from services.market_data.provider import BarsQuery, InvalidBarsQueryError, MarketDataError
+from services.market_data.provider import InvalidBarsQueryError, MarketDataError
 from services.review.rule_inference import (
     MAX_INSTRUMENTS,
     TradeInput,
     entries_of,
     history_start,
     infer,
-    session_dates,
 )
 from services.review.store import ReviewStore
 from services.review.trades import Trade, status_of
@@ -139,43 +138,28 @@ def register_rule_candidate_routes(
     def load(
         instrument_id: str, start: date, end: date, cutoff: datetime
     ) -> tuple[list[Bar], list[date], str]:
+        """Final daily bars that had ended by `cutoff`, read like a daily backtest's: by
+        the calendar's session windows, so Korean bars (which start before UTC midnight)
+        fit the requested range."""
         assert get_bars is not None
         zone = calendar_for(instrument_id).zone
-        query = BarsQuery(
-            instrument_id,
-            "1d",
-            datetime.combine(start, datetime.min.time(), timezone.utc),
-            min(
-                cutoff.replace(microsecond=0),
-                datetime.combine(end + timedelta(days=2), datetime.min.time(), timezone.utc),
-            ),
-        )
-        result = get_bars()(query)
-        rows = sorted(
-            (
-                bar
-                for bar in result.bars
-                if bar.get("is_final", bar.get("final", True))
-                and str(bar["interval_end_utc"]) <= _utc(cutoff)
-            ),
-            key=lambda bar: str(bar["interval_start_utc"]),
-        )
+        last = min(end + timedelta(days=1), cutoff.astimezone(zone).date())
+        loaded = load_instrument(get_bars(), instrument_id, "1d", start, last)
+        limit = int(cutoff.timestamp())
+        kept = [bar for bar in loaded.bars if bar.final and bar.end <= limit]
         bars = [
             Bar(
-                int(
-                    datetime.fromisoformat(
-                        str(b["interval_start_utc"]).replace("Z", "+00:00")
-                    ).timestamp()
-                ),
-                float(b["open"]),
-                float(b["high"]),
-                float(b["low"]),
-                float(b["close"]),
-                float(b["volume"]),
+                bar.time,
+                float(bar.open),
+                float(bar.high),
+                float(bar.low),
+                float(bar.close),
+                float(bar.volume),
             )
-            for b in rows
+            for bar in kept
         ]
-        return bars, session_dates(rows, zone), zone.key
+        days = [datetime.fromtimestamp(bar.time, zone).date() for bar in kept]
+        return bars, days, zone.key
 
     def compute(body: RuleCandidatesRequest) -> dict[str, Any]:
         ledgers, review = journal(), store()
