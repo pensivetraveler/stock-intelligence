@@ -530,7 +530,10 @@ export function createMarketApi(
     },
     surgeHoldSeries(symbol) {
       const params = new URLSearchParams({ symbol });
-      return get<SurgeHoldSeries>(
+      // Reads up to 130 sessions of the condition record and fresh split-adjusted daily
+      // bars (never cached): a few seconds, more while the chart loads its own data.
+      return callForKind<SurgeHoldSeries>(
+        { ...target, timeoutMs: 60_000 },
         `/v1/screening/surge-hold/series?${params.toString()}`,
         "surge_hold_series",
       );

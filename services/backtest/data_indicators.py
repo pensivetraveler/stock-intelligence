@@ -23,7 +23,10 @@ SURGE_HOLD_RATIOS: dict[str, str] = {
     "0.786": "f786",
     "1": "hold",
 }
-SURGE_HOLD_OUTPUTS = ("hold", "high", "f236", "f382", "f500", "f618", "f786")
+#: `cover`: the window high, only on the sessions of a short-covering window (5 trading
+#: days from the latest new high, ADR 0057); absent elsewhere, so a condition on it holds
+#: only inside such a window.
+SURGE_HOLD_OUTPUTS = ("hold", "high", "f236", "f382", "f500", "f618", "f786", "cover")
 DATA_INDICATORS: dict[str, tuple[str, ...]] = {SURGE_HOLD: SURGE_HOLD_OUTPUTS}
 #: The run timeframe a data indicator needs.
 DATA_TIMEFRAME = "1d"

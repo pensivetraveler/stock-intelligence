@@ -6,6 +6,10 @@
  * session of each hold window, the hold line and the retracement from the window's
  * running high (`GET /v1/screening/surge-hold/series`). A session's levels use no later
  * bar. Drawn only on daily charts and only inside windows.
+ *
+ * 숏 커버링 창 (2026-12-04 사용자 결정): the `cover` output repeats the window high on the
+ * sessions inside a short-covering window (5 trading days from the latest new high, the
+ * API's `cover_day`), so the window shows as a highlighted stretch of the high line.
  */
 import type { SurgeHoldSeries } from "@siw/contracts/types";
 import type { IndicatorDefinition, Series } from "./indicators";
@@ -23,10 +27,17 @@ const RATIO_OUTPUTS: Record<string, string> = {
   "1": "hold",
 };
 
-/** One session's levels by output key; `start` marks a window's first session (D0). */
+/** One session's levels by output key; `start` marks a window's first session (D0),
+ * `coverStart` the first session of a run of short-covering days, `coverDay` which of
+ * the five days it is (absent outside a covering window). */
 export type SurgeHoldLevels = Map<
   string,
-  { values: Record<string, number>; start: boolean }
+  {
+    values: Record<string, number>;
+    start: boolean;
+    coverStart?: boolean;
+    coverDay?: number;
+  }
 >;
 
 /** Per-bar colours: a window's first bar is transparent so its line does not join the
@@ -48,11 +59,26 @@ export function surgeHoldLevels(document: SurgeHoldSeries): SurgeHoldLevels {
         if (key) values[key] = Number(item.price);
       }
       values.hold = Number(level.hold_line);
-      levels.set(level.session_date, { values, start: index === 0 });
+      const covering =
+        level.cover_day !== null && level.cover_day !== undefined;
+      if (covering) values.cover = Number(level.high);
+      const before = index > 0 ? window.levels[index - 1].cover_day : null;
+      levels.set(level.session_date, {
+        values,
+        start: index === 0,
+        ...(covering
+          ? {
+              coverDay: level.cover_day as number,
+              coverStart: before === null || before === undefined,
+            }
+          : {}),
+      });
     });
   }
   return levels;
 }
+
+const TRANSPARENT = "rgba(0, 0, 0, 0)";
 
 const dayFormats = new Map<string, Intl.DateTimeFormat>();
 function sessionDate(time: number, timeZone: string): string {
@@ -84,6 +110,7 @@ export const SURGE_HOLD_INDICATOR: IndicatorDefinition = {
     { key: "f500", label: "0.5", color: "#2bb5a5" },
     { key: "f618", label: "0.618", color: "#f39c3d" },
     { key: "f786", label: "0.786", color: "#3fb68b" },
+    { key: "cover", label: "숏 커버링 창", color: "#f5c542" },
   ],
   compute(bars, _p, context) {
     const levels = context?.surgeHold;
@@ -98,15 +125,19 @@ export const SURGE_HOLD_INDICATOR: IndicatorDefinition = {
     if (!levels || !daily) return result;
     const zone = context?.timeZone ?? "America/New_York";
     const colors = new Array<string | null>(bars.length).fill(null);
+    const coverColors = new Array<string | null>(bars.length).fill(null);
     bars.forEach((bar, index) => {
       const level = levels.get(sessionDate(bar.time, zone));
       if (!level) return;
       for (const key of keys) result[key][index] = level.values[key] ?? null;
-      if (level.start) colors[index] = "rgba(0, 0, 0, 0)";
+      if (level.start) colors[index] = TRANSPARENT;
+      if (level.start || level.coverStart) coverColors[index] = TRANSPARENT;
     });
     SURGE_HOLD_COLORS.set(
       result,
-      Object.fromEntries(keys.map((key) => [key, colors])),
+      Object.fromEntries(
+        keys.map((key) => [key, key === "cover" ? coverColors : colors]),
+      ),
     );
     return result;
   },
