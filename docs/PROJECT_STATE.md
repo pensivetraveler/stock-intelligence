@@ -3929,3 +3929,10 @@
 - **장부 시각 확인(12-04):** 키움 미국 체결은 `reported_fill_time`이다(주문당 체결 시각 1개, 처음인지 마지막인지 모름). 주문 시각이 초 단위로 있다. 키움 국내 1,423건은 시각이 없다(`not_reported`). 토스는 `reported_last_fill`(주문의 마지막 체결)이고 주문 시각이 있다. 그래서 판단 시점을 주문 시각으로 둔다.
 - **검증:** `tests/review/test_rule_inference_intraday.py`(주문 직전 거래량 봉 찾기, 시각 없는 주문·장전 주문 수 보고, 형성 중 봉 미사용), API 테스트(요청 수 세기·5분봉 실행·수동 장부 거부), `TradeReviewScreen.test.tsx`.
 - **남은 것:** 실제 장부 실행. 요청 수가 수백 번이라 범위를 사용자와 정한다.
+
+## 2026-12-04 Webull L2 화면 캡처·OCR 한시 시험 스크립트(ADR 0065, 대시보드 572)
+
+- **승인:** 사용자 "계획대로 승인. 결과물은 script 형태로. OCR 판독 역시도 script화 필요"(12-04). 시험 기간은 2026-12-07~12-18이다.
+- **한 일:** `scripts/webull_l2/vision_ocr.swift`(창 목록과 Apple Vision OCR), `scripts/webull_l2/webull_l2.py`(windows·once·ocr·run·report·purge-images). 출처는 `webull_screen_ocr`, 시각은 캡처 근사, 저장은 저장소 밖 SQLite다. 시험일·정규장(공용 달력, 조기 마감 포함)에만 캡처하고, 끝나는 날 뒤에는 거절한다.
+- **시험:** `tests/scripts/test_webull_l2.py` 8개(줄 묶기, 합쳐진 상자 나누기, 숫자, 가운데 분할·템플릿 판독, 기간 검사, 저장·이미지 삭제). 합성 이미지로 Swift OCR을 확인했다(한 장 약 0.5초).
+- **확인 못 한 것:** 실제 Webull Level 2 화면의 모양(단계 수, MPID, 주문 수 표시). 첫 `once` 캡처로 보고 열 템플릿을 정한다.
