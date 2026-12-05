@@ -100,7 +100,10 @@ export type StockIntelligenceWorkstationContractsV01 =
   | ScreeningFlowWatch
   | ScreeningScript
   | ScreeningLevels
-  | ScreeningScriptList;
+  | ScreeningScriptList
+  | RuleCandidatesResponse
+  | RuleCandidateProvenance
+  | RuleCandidatesEstimate;
 export type SchemaVersion = "0.1";
 export type Identifier = string;
 export type UtcTimestamp = string;
@@ -11945,6 +11948,16 @@ export interface SurgeHoldWindows {
       held: boolean | null;
     }[];
     note: string | null;
+    /**
+     * 숏 커버링 창(2026-12-04 사용자 결정): 5 trading days from the latest new window high (that day is day 1), restarted by each new high, ended with the hold window. day: which day of the 5 it is now (null once expired). ends_on: the planned last day (active, expired) or the hold window's end (ended_with_window). Null without levels.
+     */
+    short_cover: null | {
+      start: string;
+      day: number | null;
+      status: "active" | "expired" | "ended_with_window";
+      ends_on: string;
+      new_highs: string[];
+    };
   }[];
   summary: {
     d0_count: number;
@@ -13131,7 +13144,19 @@ export interface SurgeHoldSeries {
               price: DecimalString;
             },
           ];
+      cover_start: string | null;
+      cover_day: number | null;
     }[];
+    /**
+     * 숏 커버링 창(2026-12-04 사용자 결정): 5 trading days from the latest new window high (that day is day 1), restarted by each new high, ended with the hold window. day: which day of the 5 it is now (null once expired). ends_on: the planned last day (active, expired) or the hold window's end (ended_with_window). Null without levels.
+     */
+    short_cover: null | {
+      start: string;
+      day: number | null;
+      status: "active" | "expired" | "ended_with_window";
+      ends_on: string;
+      new_highs: string[];
+    };
   }[];
 }
 /**
@@ -14884,4 +14909,121 @@ export interface ScreeningScriptList {
     status: "unsupported" | "stage2_excluded" | "no_strategy" | "error";
     reason: string;
   }[];
+}
+/**
+ * Rule candidates inferred from one ledger's trades (ADR 0064 §4). Script only; explanatory_only below min_entries.
+ */
+export interface RuleCandidatesResponse {
+  kind: "rule_candidates_response";
+  schema_version: SchemaVersion;
+  created_at_utc: string;
+  selection: RuleCandidateSelection;
+  inference_version: string;
+  timeframe: "1d" | "5m";
+  snapshot: "previous_session_close" | "last_bar_before_order";
+  entries: number;
+  min_entries: number;
+  explanatory_only: boolean;
+  fit_until: string | null;
+  features: {
+    key: string;
+    label: string;
+    status: "used" | "excluded";
+    reason: string | null;
+  }[];
+  skipped: {
+    instrument_id: string;
+    reason: string;
+  }[];
+  exit: {
+    closed_trades: number;
+    take_profit_pct: string | null;
+    stop_loss_pct: string | null;
+    median_holding_days: string | null;
+  };
+  candidates: {
+    label: string;
+    /**
+     * @minItems 1
+     */
+    conditions: [RuleCandidateCondition, ...RuleCandidateCondition[]];
+    fit_score: string;
+    definition: {
+      type: "rules";
+      entry: {
+        [k: string]: unknown;
+      };
+      [k: string]: unknown;
+    };
+    fit: RuleCandidateMetrics;
+    check: RuleCandidateMetrics | null;
+  }[];
+  left_out?: {
+    reason: string;
+    count: number;
+  }[];
+  bar_sources?: string[];
+  /**
+   * 5m only: regular-session bars, or extended hours too (backtests run on regular-session bars).
+   */
+  session_scope?: "regular" | "extended";
+}
+export interface RuleCandidateSelection {
+  ledger: "manual" | "imported" | "broker";
+  account_ref: string | null;
+  from_date: string | null;
+  to_date: string | null;
+  instrument_ids: string[] | null;
+  trade_count: number;
+  trade_ids: string[];
+}
+export interface RuleCandidateCondition {
+  feature: string;
+  op: "gte" | "lte";
+  threshold: string;
+  label: string;
+}
+export interface RuleCandidateMetrics {
+  entries: number;
+  caught: number;
+  recall: string | null;
+  control_days: number;
+  control_fired: number;
+  control_rate: string | null;
+}
+/**
+ * Where a strategy saved from trade rule candidates came from (ADR 0064 §4).
+ */
+export interface RuleCandidateProvenance {
+  kind: "rule_candidate_provenance";
+  schema_version: SchemaVersion;
+  strategy_id: string;
+  strategy_version: number;
+  saved_at_utc: string;
+  source: "own_trades";
+  inference_version: string;
+  selection: RuleCandidateSelection;
+  entries: number;
+  fit_until: string | null;
+  candidate: {
+    label: string;
+    conditions: RuleCandidateCondition[];
+    fit: RuleCandidateMetrics;
+    check: RuleCandidateMetrics | null;
+  };
+}
+/**
+ * How many bar requests a rule-candidate run would make (ADR 0064 §4); nothing is fetched.
+ */
+export interface RuleCandidatesEstimate {
+  kind: "rule_candidates_estimate";
+  schema_version: SchemaVersion;
+  timeframe: "1d" | "5m";
+  account_ref: string | null;
+  trade_count: number;
+  instrument_count: number;
+  bar_requests: number;
+  max_bar_requests: number | null;
+  timed_long_trades: number;
+  untimed_long_trades: number;
 }

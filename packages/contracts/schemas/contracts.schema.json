@@ -302,6 +302,15 @@
     },
     {
       "$ref": "#/$defs/ScreeningScriptList"
+    },
+    {
+      "$ref": "#/$defs/RuleCandidatesResponse"
+    },
+    {
+      "$ref": "#/$defs/RuleCandidateProvenance"
+    },
+    {
+      "$ref": "#/$defs/RuleCandidatesEstimate"
     }
   ],
   "$defs": {
@@ -12418,11 +12427,25 @@
               "maxLength": 64
             },
             "snapshot_at_utc": {
-              "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/UtcTimestamp" }],
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/UtcTimestamp"
+                }
+              ],
               "description": "When the source was backed up on its machine; null for this Mac's own file."
             },
             "pulled_at_utc": {
-              "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/UtcTimestamp" }]
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/UtcTimestamp"
+                }
+              ]
             },
             "age_seconds": {
               "type": ["number", "null"],
@@ -12442,8 +12465,13 @@
                 "additionalProperties": false,
                 "required": ["origin", "device"],
                 "properties": {
-                  "origin": { "enum": ["local", "pulled"] },
-                  "device": { "type": "string", "maxLength": 64 }
+                  "origin": {
+                    "enum": ["local", "pulled"]
+                  },
+                  "device": {
+                    "type": "string",
+                    "maxLength": 64
+                  }
                 }
               }
             }
@@ -13070,7 +13098,8 @@
               "current_offset",
               "reentries",
               "days",
-              "note"
+              "note",
+              "short_cover"
             ],
             "properties": {
               "symbol": {
@@ -13187,6 +13216,50 @@
               "note": {
                 "type": ["string", "null"],
                 "maxLength": 300
+              },
+              "short_cover": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "start",
+                      "day",
+                      "status",
+                      "ends_on",
+                      "new_highs"
+                    ],
+                    "properties": {
+                      "start": {
+                        "type": "string",
+                        "format": "date"
+                      },
+                      "day": {
+                        "type": ["integer", "null"],
+                        "minimum": 1,
+                        "maximum": 5
+                      },
+                      "status": {
+                        "enum": ["active", "expired", "ended_with_window"]
+                      },
+                      "ends_on": {
+                        "type": "string",
+                        "format": "date"
+                      },
+                      "new_highs": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "format": "date"
+                        }
+                      }
+                    }
+                  }
+                ],
+                "description": "숏 커버링 창(2026-12-04 사용자 결정): 5 trading days from the latest new window high (that day is day 1), restarted by each new high, ended with the hold window. day: which day of the 5 it is now (null once expired). ends_on: the planned last day (active, expired) or the hold window's end (ended_with_window). Null without levels."
               }
             }
           }
@@ -13361,7 +13434,8 @@
               "reentries",
               "days",
               "note",
-              "levels"
+              "levels",
+              "short_cover"
             ],
             "properties": {
               "symbol": {
@@ -13484,7 +13558,14 @@
                 "items": {
                   "type": "object",
                   "additionalProperties": false,
-                  "required": ["session_date", "hold_line", "high", "fib"],
+                  "required": [
+                    "session_date",
+                    "hold_line",
+                    "high",
+                    "fib",
+                    "cover_start",
+                    "cover_day"
+                  ],
                   "properties": {
                     "session_date": {
                       "type": "string",
@@ -13513,9 +13594,62 @@
                           }
                         }
                       }
+                    },
+                    "cover_start": {
+                      "type": ["string", "null"],
+                      "format": "date"
+                    },
+                    "cover_day": {
+                      "type": ["integer", "null"],
+                      "minimum": 1,
+                      "maximum": 5
                     }
                   }
                 }
+              },
+              "short_cover": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "start",
+                      "day",
+                      "status",
+                      "ends_on",
+                      "new_highs"
+                    ],
+                    "properties": {
+                      "start": {
+                        "type": "string",
+                        "format": "date"
+                      },
+                      "day": {
+                        "type": ["integer", "null"],
+                        "minimum": 1,
+                        "maximum": 5
+                      },
+                      "status": {
+                        "enum": ["active", "expired", "ended_with_window"]
+                      },
+                      "ends_on": {
+                        "type": "string",
+                        "format": "date"
+                      },
+                      "new_highs": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "format": "date"
+                        }
+                      }
+                    }
+                  }
+                ],
+                "description": "숏 커버링 창(2026-12-04 사용자 결정): 5 trading days from the latest new window high (that day is day 1), restarted by each new high, ended with the hold window. day: which day of the 5 it is now (null once expired). ends_on: the planned last day (active, expired) or the hold window's end (ended_with_window). Null without levels."
               }
             }
           }
@@ -16568,6 +16702,554 @@
               }
             }
           }
+        }
+      }
+    },
+    "RuleCandidateMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "entries",
+        "caught",
+        "recall",
+        "control_days",
+        "control_fired",
+        "control_rate"
+      ],
+      "properties": {
+        "entries": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "caught": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "recall": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[01]\\.[0-9]{4}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "control_days": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "control_fired": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "control_rate": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[01]\\.[0-9]{4}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "RuleCandidateCondition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["feature", "op", "threshold", "label"],
+      "properties": {
+        "feature": {
+          "type": "string"
+        },
+        "op": {
+          "enum": ["gte", "lte"]
+        },
+        "threshold": {
+          "type": "string",
+          "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+        },
+        "label": {
+          "type": "string"
+        }
+      }
+    },
+    "RuleCandidateSelection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ledger",
+        "account_ref",
+        "from_date",
+        "to_date",
+        "instrument_ids",
+        "trade_count",
+        "trade_ids"
+      ],
+      "properties": {
+        "ledger": {
+          "enum": ["manual", "imported", "broker"]
+        },
+        "account_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "from_date": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "to_date": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "instrument_ids": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "trade_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "trade_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "RuleCandidatesResponse": {
+      "description": "Rule candidates inferred from one ledger's trades (ADR 0064 §4). Script only; explanatory_only below min_entries.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "schema_version",
+        "created_at_utc",
+        "selection",
+        "inference_version",
+        "timeframe",
+        "snapshot",
+        "entries",
+        "min_entries",
+        "explanatory_only",
+        "fit_until",
+        "features",
+        "skipped",
+        "exit",
+        "candidates"
+      ],
+      "properties": {
+        "kind": {
+          "const": "rule_candidates_response"
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "created_at_utc": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "selection": {
+          "$ref": "#/$defs/RuleCandidateSelection"
+        },
+        "inference_version": {
+          "type": "string"
+        },
+        "timeframe": {
+          "enum": ["1d", "5m"]
+        },
+        "snapshot": {
+          "enum": ["previous_session_close", "last_bar_before_order"]
+        },
+        "entries": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "min_entries": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "explanatory_only": {
+          "type": "boolean"
+        },
+        "fit_until": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key", "label", "status", "reason"],
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "status": {
+                "enum": ["used", "excluded"]
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["instrument_id", "reason"],
+            "properties": {
+              "instrument_id": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "exit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "closed_trades",
+            "take_profit_pct",
+            "stop_loss_pct",
+            "median_holding_days"
+          ],
+          "properties": {
+            "closed_trades": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "take_profit_pct": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "stop_loss_pct": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "median_holding_days": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "label",
+              "conditions",
+              "fit_score",
+              "definition",
+              "fit",
+              "check"
+            ],
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "conditions": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/$defs/RuleCandidateCondition"
+                }
+              },
+              "fit_score": {
+                "type": "string"
+              },
+              "definition": {
+                "type": "object",
+                "required": ["type", "entry"],
+                "properties": {
+                  "type": {
+                    "const": "rules"
+                  },
+                  "entry": {
+                    "type": "object"
+                  }
+                }
+              },
+              "fit": {
+                "$ref": "#/$defs/RuleCandidateMetrics"
+              },
+              "check": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/RuleCandidateMetrics"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "left_out": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["reason", "count"],
+            "properties": {
+              "reason": {
+                "type": "string"
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        },
+        "bar_sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "session_scope": {
+          "enum": ["regular", "extended"],
+          "description": "5m only: regular-session bars, or extended hours too (backtests run on regular-session bars)."
+        }
+      }
+    },
+    "RuleCandidateProvenance": {
+      "description": "Where a strategy saved from trade rule candidates came from (ADR 0064 §4).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "schema_version",
+        "strategy_id",
+        "strategy_version",
+        "saved_at_utc",
+        "source",
+        "inference_version",
+        "selection",
+        "entries",
+        "fit_until",
+        "candidate"
+      ],
+      "properties": {
+        "kind": {
+          "const": "rule_candidate_provenance"
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "strategy_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "strategy_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "saved_at_utc": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "source": {
+          "const": "own_trades"
+        },
+        "inference_version": {
+          "type": "string"
+        },
+        "selection": {
+          "$ref": "#/$defs/RuleCandidateSelection"
+        },
+        "entries": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "fit_until": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "candidate": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["label", "conditions", "fit", "check"],
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "conditions": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/RuleCandidateCondition"
+              }
+            },
+            "fit": {
+              "$ref": "#/$defs/RuleCandidateMetrics"
+            },
+            "check": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RuleCandidateMetrics"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "RuleCandidatesEstimate": {
+      "description": "How many bar requests a rule-candidate run would make (ADR 0064 §4); nothing is fetched.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "schema_version",
+        "timeframe",
+        "account_ref",
+        "trade_count",
+        "instrument_count",
+        "bar_requests",
+        "max_bar_requests",
+        "timed_long_trades",
+        "untimed_long_trades"
+      ],
+      "properties": {
+        "kind": {
+          "const": "rule_candidates_estimate"
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "timeframe": {
+          "enum": ["1d", "5m"]
+        },
+        "account_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "trade_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "instrument_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "bar_requests": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_bar_requests": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "timed_long_trades": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "untimed_long_trades": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     }

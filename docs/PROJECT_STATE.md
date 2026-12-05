@@ -3900,3 +3900,62 @@
 - **추가:** `services/backtest/data_indicators.py`(`surge_hold`, 출력 7개, `data_indicators_used`). 규칙 검증 `_data_operand`(params·source·timeframe 없음). `InstrumentInput.data_levels`, `RuleSignals`가 세션 날짜로 시계열을 만들어 `custom_series`에 넣음(`mult`는 빼고 `offset`은 키에 둠). `BacktestRunner(data_levels=…)`: 일봉이 아니면 접수 거절, 로더 없으면 거절. 앱은 `surge_hold.backtest_levels`(첫날 120일 전부터, 기록 시작 2026-11-20, 실행과 같은 가격 조정)로 채움. 데스크톱 규칙 빌더 목록에 `surge_hold`(시간대 칸 숨김).
 - **시험:** `tests/backtest/test_data_indicator_rules.py` 5개(검증, 날짜별 값·offset·mult, 안 불렀을 때 오류, 접수 거절 두 가지, 기록에서 값 만들기), `backtest-model.test.ts` 1개 추가·1개 갱신. `./scripts/verify.sh` 결과는 PR에 적는다.
 - **확인 못 한 것:** 실제 기록으로 백테스트 실행(상주 API 재배포 뒤). 기록이 11-20부터라 지금은 약 2주 치만 값이 있다.
+
+## 2026-12-04 내 거래에서 규칙 후보 — ADR 0064 2단계
+
+- **한 일:** 매매 복기에 "내 거래에서 규칙"을 더했다. 한 장부·한 계좌의 거래에서 진입일을 모으고, 진입 전 확정 일봉으로 지표 8개를 계산한다. 같은 종목의 진입하지 않은 날과 비교해 스크립트가 규칙 후보(조건 3개 이하)를 만든다. LLM 없음.
+- **코드:** `services/review/rule_inference.py`, `services/api/rule_candidate_routes.py`(`POST /v1/review/rule-candidates`, `/save`), 계약 `rule_candidates_response`·`rule_candidate_provenance`, `review.sqlite3` 표 `rule_candidate_provenance`, 화면 `RuleCandidatesPanel.tsx`.
+- **지킨 규칙:** 전 거래일 종가까지만 사용(미래 누출 방지), 장부·계좌 섞기 거부, 30건 미만은 설명용·저장 거부, 20건 이상이면 앞 70%로 정하고 뒤 30%로 확인, 수치는 엔진 `RuleEvaluator`로 재계산.
+- **검증:** `tests/review/test_rule_inference.py`(거래량 급증 찾기, 진입일 당일 봉 미사용, 30건 미만, 워밍업 제외), `tests/review/test_rule_candidates_api.py`(저장·출처, 30건 미만 거부, 계좌 섞기 거부), `TradeReviewScreen.test.tsx`. 실제 토스·키움 장부로는 미실행(외부 시세 호출이 생겨 사용자 승인이 필요).
+- **좁힌 것(ADR §4 구현 메모):** 일봉만, 같은 종목 대조만, 청산은 익절·손절 중앙값. 분봉 스냅숏, 다른 종목 대조, 청산 조건은 다음.
+
+## 2026-12-04 시세 유지선: 구간이 끝나는 날의 편입은 재편입(ADR 0057)
+
+- **계기:** PR #316 배포 뒤 실제 백테스트(`run-df3ae8b4f234`, IMCC·ABTC 11-20~12-03, 검증 전략 `strategy-06742dd33287`)에서 IMCC 이탈 신호가 하루 늦었다. 12-02 10:27 ET 재편입을 새 D0로 봐서 새 시세 유지선(0.5135)이 옛 선(1.08)의 이탈을 가렸다.
+- **사용자 결정:** 구간 유지 중 편입 후 그날 이탈은 "연장 후 종료, 새 D0 없음". 편입 전에 이미 이탈한 경우는 그대로 새 D0.
+- **변경:** `surge_hold.hold_windows`가 끝나는 날의 편입을 그 구간의 재편입으로 둔다. 같은 세션에 두 구간이 겹치는 일이 없어진다. 시험 1개 바꿈.
+
+## 2026-12-04 규칙 후보: 실제 장부 첫 실행 뒤 고침 — ADR 0064 2단계 후속
+
+- **실행:** 사용자 승인 뒤 상주 API에서 실제 증권사 장부 2개 계좌로 한 번씩 실행했다(계좌별 거래가 많은 종목 40개, 외부 일봉 요청 종목당 1회). 결과 수치는 공개 저장소라 여기 적지 않고 세션 메모에 둔다.
+- **찾은 것과 고친 것:**
+  - 한국 종목 일부가 "daily data violates the contract: response bar must lie within the requested coverage range"로 빠졌다. 일봉을 UTC 자정 범위로 요청했기 때문이다. 일봉 백테스트와 같은 `load_instrument`(거래소 세션 창)로 바꿨다.
+  - 상위 후보가 거의 같은 조건에 의미 없는 조건(RSI ≥ 8.99, 거래량 비율 ≥ 0.099 등)만 덧붙인 변형으로 채워졌다. 조건은 점수를 0.02 이상 올릴 때만 덧붙이고, 하위 집합보다 0.02 이상 낫지 않으면 뺀다.
+- **검증:** `tests/review` 63건 통과. 고친 뒤 실제 장부 재실행은 상주 API 재배포 뒤.
+
+## 2026-12-04 규칙 후보 5분봉 스냅숏 — ADR 0064 2단계 후속(mondash 550)
+
+- **한 일:** 규칙 후보에 `timeframe: "5m"`을 더했다. 증권사 주문 시각 직전에 확정된 5분봉과, 같은 날 다른 순간을 비교한다. 요청 수를 미리 세는 `POST /v1/review/rule-candidates/estimate`를 두었고, 한 실행은 300번까지만 허용한다. 화면에 판단 시점 선택과 "요청 수 세기"를 더했다.
+- **장부 시각 확인(12-04):** 키움 미국 체결은 `reported_fill_time`이다(주문당 체결 시각 1개, 처음인지 마지막인지 모름). 주문 시각이 초 단위로 있다. 키움 국내 1,423건은 시각이 없다(`not_reported`). 토스는 `reported_last_fill`(주문의 마지막 체결)이고 주문 시각이 있다. 그래서 판단 시점을 주문 시각으로 둔다.
+- **검증:** `tests/review/test_rule_inference_intraday.py`(주문 직전 거래량 봉 찾기, 시각 없는 주문·장전 주문 수 보고, 형성 중 봉 미사용), API 테스트(요청 수 세기·5분봉 실행·수동 장부 거부), `TradeReviewScreen.test.tsx`.
+- **남은 것:** 실제 장부 실행. 요청 수가 수백 번이라 범위를 사용자와 정한다.
+
+## 2026-12-04 숏 커버링 창과 ADR 0060 열기 조건 1 개정(mondash 351·531)
+
+- **사용자 결정:** "무인 5거래일"은 숏 커버링 관련 5거래일이다. 시세 유지 구간 안에서 최고가가 갱신된 날을 1일째로 5거래일(거래일), 갱신되면 다시 셈, 구간이 끝나면 함께 끝남. ADR 0060 열기 조건 1을 "7단계 흐름이 모의로 거래한 10종목 각각의 숏 커버링 창을 무인으로 끝까지, 대조 불일치·보호 청산 누락 0건"으로 바꿈.
+- **변경:** `surge_hold.window_levels`에 `cover_start`·`cover_day`, `short_cover` 요약(start·day·status·ends_on·new_highs). 계약 `surge_hold_windows`·`surge_hold_series`에 필드 추가. 명령 표 `cover` 열. ADR 0060·0057, 실계좌 주문 런북 §5 표.
+- **시험:** `tests/screening/test_surge_hold.py` 1개 추가(새 고가로 다시 셈·만료·구간과 함께 끝남), fixture 두 개 갱신. `./scripts/verify.sh` 결과는 PR에 적는다.
+- **남은 것:** 모의 원장에서 10종목 셈 지표(무인 판정 기준 포함)는 7단계 흐름 기록이 생길 때. 창 하나에서 불일치가 나오면 리셋할지 미정.
+
+## 2026-12-04 Webull L2 화면 캡처·OCR 한시 시험 스크립트(ADR 0065, 대시보드 572)
+
+- **승인:** 사용자 "계획대로 승인. 결과물은 script 형태로. OCR 판독 역시도 script화 필요"(12-04). 시험 기간은 2026-12-07~12-18이다.
+- **한 일:** `scripts/webull_l2/vision_ocr.swift`(창 목록과 Apple Vision OCR), `scripts/webull_l2/webull_l2.py`(windows·once·ocr·run·report·purge-images). 출처는 `webull_screen_ocr`, 시각은 캡처 근사, 저장은 저장소 밖 SQLite다. 시험일·정규장(공용 달력, 조기 마감 포함)에만 캡처하고, 끝나는 날 뒤에는 거절한다.
+- **시험:** `tests/scripts/test_webull_l2.py` 8개(줄 묶기, 합쳐진 상자 나누기, 숫자, 가운데 분할·템플릿 판독, 기간 검사, 저장·이미지 삭제). 합성 이미지로 Swift OCR을 확인했다(한 장 약 0.5초).
+- **확인 못 한 것:** 실제 Webull Level 2 화면의 모양(단계 수, MPID, 주문 수 표시). 첫 `once` 캡처로 보고 열 템플릿을 정한다.
+
+## 2026-12-04 숏 커버링 창 차트 표시(ADR 0057)
+
+- **요청:** 사용자 "숏 커버링 창도 차트에 표시해줘".
+- **변경:** `apps/desktop/src/surge-hold.ts` 출력 `cover`("숏 커버링 창"): API `cover_day`가 있는 세션에만 구간 최고가를 그려 고점선을 강조. 창이 시작하는 봉은 투명이라 앞 창과 이어지지 않음.
+- **시험:** `surge-hold.test.ts` 1개 추가(창 안만 그림, 창 사이 끊김). `./scripts/verify.sh` 결과는 PR에 적는다.
+- **백테스트:** 같은 값을 규칙 피연산자 출력 `cover`로도 넣음(차트 지표 출력과 백테스트 출력 목록을 맞춤). `backtest_levels`가 창 안 세션에만 채움.
+- **고침:** 차트가 이 지표의 값을 못 받는 경우가 있었다. `GET /v1/screening/surge-hold/series`가 기록 130세션과 캐시되지 않는 분할 조정 일봉을 읽어 차트 로딩과 겹치면 10초 넘게 걸리고, 데스크톱 API 호출 기본 제한(10초)에 끊겼다. 이 호출만 60초로 늘림.
+- **확인(웹 미리보기, 상주 API 030a910):** ABTC 일봉에서 범례 마지막 값 '숏 커버링 창' 6.1750(12-02 새 고가, 12-03은 2일째). 선 모양은 미리보기 창이 작아 눈으로 가리기 어려웠다.
+- **남은 것:** 한 번 열 때 같은 시계열 요청이 여러 번 나간다(개발 모드 이중 실행과 차트 다시 그리기). 무겁지만 결과는 같다.
+
+## 2026-12-04 규칙 후보 5분봉: 시간외 포함 — ADR 0064 2단계 후속(mondash 576)
+
+- **한 일:** 5분봉 규칙 후보에 `extended_hours`를 더했다. 장전·정규장·장후 5분봉을 세션당 요청 1번으로 읽고, 응답에 `session_scope`를 적는다. 화면에 "장전·장후 봉 포함" 선택을 더했고, 백테스트는 정규장 봉만 쓴다는 안내를 붙였다.
+- **이유:** 키움 2026년 5분봉 실행에서 정규장 밖 주문이 진입의 약 1/3이라 빠졌다(사용자 결정: 포함).
+- **검증:** API 테스트(장전 주문이 정규장만으로는 0건, 시간외로는 전부 들어감, 일봉에서 시간외 거부), `TradeReviewScreen.test.tsx`.

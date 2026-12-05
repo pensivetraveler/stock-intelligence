@@ -94,6 +94,7 @@
           "held": false
         }
       ],
+      "short_cover": null,
       "note": null
     },
     {
@@ -132,6 +133,7 @@
           "held": true
         }
       ],
+      "short_cover": null,
       "note": null
     }
   ],

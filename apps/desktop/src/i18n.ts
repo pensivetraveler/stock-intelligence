@@ -2252,6 +2252,51 @@ const en = {
   "wi.actual": "Actual (before fees)",
   "wi.difference": "Difference",
   "rv.period": "Period review",
+  "rv.ruleCandidates": "Rules from my trades",
+  "rcand.title": "Rule candidates from my trades",
+  "rcand.extended": "Include pre- and after-market bars",
+  "rcand.extendedNote":
+    "These candidates read pre- and after-market bars; a backtest runs on regular-session bars only, so its results can differ.",
+  "rcand.timeframe": "Snapshot",
+  "rcand.timeframe.1d": "Daily: previous session's close",
+  "rcand.timeframe.5m": "5-minute: last bar before the order",
+  "rcand.estimate": "Count bar requests",
+  "rcand.estimated":
+    "This run would make {requests} bar request(s) for {instruments} instrument(s) and {trades} trade(s).",
+  "rcand.tooMany":
+    "That is over the limit of {max}: choose fewer instruments or a shorter period.",
+  "rcand.leftOut": "Entries left out:",
+  "rcand.sources": "Bar sources:",
+  "rcand.note":
+    "A script (no AI) compares the daily bars that had closed before each entry with days the same stock was not bought, and proposes rule conditions. Bars come from the configured market data provider. Saved candidates become strategies you can backtest; nothing places orders.",
+  "rcand.account": "Account (needed when the ledger has several)",
+  "rcand.from": "Entries from",
+  "rcand.to": "Entries to",
+  "rcand.instruments": "Instruments (optional, comma-separated)",
+  "rcand.infer": "Make candidates",
+  "rcand.summary":
+    "{entries} entries from {trades} trades (account {account}).",
+  "rcand.walkForward":
+    "Thresholds come from entries up to {date}; later entries only check them.",
+  "rcand.noWalkForward":
+    "Fewer than 20 entries: no later entries are held back to check the thresholds.",
+  "rcand.explanatory":
+    "Fewer than {min} entries: these candidates are explanatory only and cannot be saved.",
+  "rcand.skipped": "Left out:",
+  "rcand.excluded": "Not used (too little history before the entries):",
+  "rcand.exit":
+    "Exit from the closed trades ({closed}): take profit {take}%, stop loss {stop}%.",
+  "rcand.none": "No condition kept at least half of the entries.",
+  "rcand.candidate": "Candidate",
+  "rcand.fit": "Entries used to choose",
+  "rcand.check": "Later entries (check)",
+  "rcand.save": "Save as strategy",
+  "rcand.metrics":
+    "caught {caught}/{entries} ({recall}) · fired on {fired}/{control} other days ({rate})",
+  "rcand.nameFor": "Strategy name for candidate {n}",
+  "rcand.saveButton": "Save",
+  "rcand.saved":
+    "Saved as strategy “{name}” v{version}. Run it from Backtests.",
   "pd.period": "Period",
   "pd.preset.thisWeek": "This week",
   "pd.preset.lastWeek": "Last week",
@@ -4540,6 +4585,49 @@ const ko: Record<MessageKey, string> = {
   "wi.actual": "실제(수수료 전)",
   "wi.difference": "차이",
   "rv.period": "기간 리뷰",
+  "rv.ruleCandidates": "내 거래에서 규칙",
+  "rcand.title": "내 거래에서 규칙 후보",
+  "rcand.extended": "장전·장후 봉 포함",
+  "rcand.extendedNote":
+    "이 후보는 장전·장후 봉으로 찾았습니다. 백테스트는 정규장 봉으로만 돌아서 결과가 다를 수 있습니다.",
+  "rcand.timeframe": "판단 시점",
+  "rcand.timeframe.1d": "일봉: 전 거래일 종가",
+  "rcand.timeframe.5m": "5분봉: 주문 직전 확정 봉",
+  "rcand.estimate": "요청 수 세기",
+  "rcand.estimated":
+    "이 실행은 종목 {instruments}개·거래 {trades}건에 시세 요청 {requests}번이 듭니다.",
+  "rcand.tooMany": "한도 {max}번을 넘습니다. 종목을 줄이거나 기간을 좁히세요.",
+  "rcand.leftOut": "빠진 진입:",
+  "rcand.sources": "봉 출처:",
+  "rcand.note":
+    "스크립트(AI 없음)가 진입 전에 확정된 일봉을 같은 종목을 사지 않은 날과 비교해 규칙 조건을 제안합니다. 일봉은 설정된 시세 공급자에서 불러옵니다. 저장한 후보는 백테스트할 수 있는 전략이 되며, 주문은 하지 않습니다.",
+  "rcand.account": "계좌(장부에 계좌가 여럿이면 필요)",
+  "rcand.from": "진입 시작일",
+  "rcand.to": "진입 종료일",
+  "rcand.instruments": "종목(선택, 쉼표로 구분)",
+  "rcand.infer": "후보 만들기",
+  "rcand.summary": "거래 {trades}건에서 진입 {entries}건(계좌 {account}).",
+  "rcand.walkForward":
+    "임계값은 {date}까지의 진입으로 정했고, 그 뒤 진입은 확인에만 썼습니다.",
+  "rcand.noWalkForward":
+    "진입이 20건 미만이라 임계값을 확인할 뒤 구간을 따로 두지 않았습니다.",
+  "rcand.explanatory":
+    "진입이 {min}건 미만이라 설명용입니다. 전략으로 저장할 수 없습니다.",
+  "rcand.skipped": "제외:",
+  "rcand.excluded": "쓰지 않은 지표(진입 전 기록이 짧음):",
+  "rcand.exit":
+    "청산은 마감된 거래 {closed}건에서: 익절 {take}%, 손절 {stop}%.",
+  "rcand.none": "진입의 절반 이상을 잡는 조건이 없습니다.",
+  "rcand.candidate": "후보",
+  "rcand.fit": "임계값을 정한 진입",
+  "rcand.check": "뒤 구간 진입(확인)",
+  "rcand.save": "전략으로 저장",
+  "rcand.metrics":
+    "{entries}건 중 {caught}건({recall}) · 다른 날 {control}일 중 {fired}일 신호({rate})",
+  "rcand.nameFor": "후보 {n} 전략 이름",
+  "rcand.saveButton": "저장",
+  "rcand.saved":
+    "전략 “{name}” v{version}로 저장했습니다. 백테스트에서 실행하세요.",
   "pd.period": "기간",
   "pd.preset.thisWeek": "이번 주",
   "pd.preset.lastWeek": "지난 주",

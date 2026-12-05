@@ -10,7 +10,9 @@ The definition the user gave (ADR 0057 "급등 뒤 시세 유지 구간"):
   first session closing below L ends the window; there is no longest length.
 - **Re-entries:** an entry on a session inside a holding window continues it (D0 and L stay).
   An entry after the window ended starts a new D0. An entry on the very session that closed
-  below L is after the window too (that session is not held), so it starts a new D0.
+  below L came while the window still held (an entry is intraday, the close comes after):
+  it continues that window, which then ends; no new D0 (2026-12-04 사용자 결정 "연장 후
+  종료, 새 D0 없음"). The next D0 is a later session's entry.
 - Sessions are counted from D0 on the exchange calendar: D+1, D+2, ...
 
 Only records and daily bars are read; nothing is stored. Daily bars are regular-session
@@ -276,7 +278,7 @@ def hold_windows(
         if current is not None and current.status == "holding":
             current.reentries.append(day)
             continue
-        if current is not None and current.end_date is not None and day < current.end_date:
+        if current is not None and current.end_date is not None and day <= current.end_date:
             current.reentries.append(day)
             continue
         current = _window(symbol, day, bars, sessions, index)
@@ -341,6 +343,14 @@ class WindowLevel:
     hold_line: Decimal
     high: Decimal  # the highest high from D0 through this session
     fib: tuple[tuple[str, Decimal], ...]  # (ratio, price): high - ratio * (high - hold_line)
+    # 숏 커버링 창 (2026-12-04 사용자 결정): the latest session whose high set a new window
+    # high (D0 first), and which trading day of the window this session is (that day = 1).
+    cover_start: date | None = None
+    cover_day: int = 1
+
+
+#: Trading days a short-covering window lasts from its latest new high (that day is day 1).
+SHORT_COVER_DAYS = 5
 
 
 def fib_prices(high: Decimal, hold_line: Decimal) -> tuple[tuple[str, Decimal], ...]:
@@ -362,17 +372,71 @@ def window_levels(window: HoldWindow, bars: Mapping[date, DailyBar]) -> list[Win
     if first is None or first.high is None:
         return []
     high = first.high
-    levels = [WindowLevel(window.d0, window.hold_line, high, fib_prices(high, window.hold_line))]
+    start, count = window.d0, 1
+    levels = [
+        WindowLevel(
+            window.d0, window.hold_line, high, fib_prices(high, window.hold_line), start, count
+        )
+    ]
     for day in window.days:
         bar = bars.get(day.session_date)
-        if bar is not None and bar.high is not None:
-            high = max(high, bar.high)
+        count += 1  # a session without a final bar is still a trading day
+        if bar is not None and bar.high is not None and bar.high > high:
+            high, start, count = bar.high, day.session_date, 1
         levels.append(
             WindowLevel(
-                day.session_date, window.hold_line, high, fib_prices(high, window.hold_line)
+                day.session_date,
+                window.hold_line,
+                high,
+                fib_prices(high, window.hold_line),
+                start,
+                count,
             )
         )
     return levels
+
+
+def _add_sessions(calendar: UsEquityCalendar, day: date, count: int) -> date:
+    """The session `count` sessions after `day` (a session itself)."""
+    found = day
+    while count > 0:
+        found += timedelta(days=1)
+        if calendar.window_for_date(found) is not None:
+            count -= 1
+    return found
+
+
+def short_cover(
+    window: HoldWindow, levels: list[WindowLevel], calendar: UsEquityCalendar
+) -> dict[str, Any] | None:
+    """The window's short-covering window as of its last level (2026-12-04 사용자 결정).
+
+    It runs SHORT_COVER_DAYS trading days from the latest new window high (that day is day
+    1), starts again on each new high, and ends with the hold window ("함께 끝남").
+    `status`: `active` (holding, within the days), `expired` (the days ran out without a new
+    high), `ended_with_window` (the hold window ended within the days).
+    """
+    if not levels or levels[-1].cover_start is None:
+        return None
+    last = levels[-1]
+    start = last.cover_start
+    assert start is not None
+    planned_end = _add_sessions(calendar, start, SHORT_COVER_DAYS - 1)
+    if last.cover_day > SHORT_COVER_DAYS:
+        status, ends_on = "expired", planned_end
+    elif window.status == "ended":
+        status, ends_on = "ended_with_window", window.end_date or last.session_date
+    else:
+        status, ends_on = "active", planned_end
+    return {
+        "start": start.isoformat(),
+        "day": min(last.cover_day, SHORT_COVER_DAYS) if status != "expired" else None,
+        "status": status,
+        "ends_on": ends_on.isoformat(),
+        "new_highs": sorted(
+            {level.cover_start.isoformat() for level in levels if level.cover_start}
+        ),
+    }
 
 
 # -- the whole report ------------------------------------------------------------------
@@ -483,15 +547,22 @@ def surge_hold_series(
             symbol, dates, instrument_id, calendar, get_bars, last_session, now
         )
         for window in found:
-            document = _window_document(window, entries, instrument_id)
+            levels = window_levels(window, bars)
+            document = _window_document(
+                window, entries, instrument_id, short_cover(window, levels, calendar)
+            )
             document["levels"] = [
                 {
                     "session_date": level.session_date.isoformat(),
                     "hold_line": _text(level.hold_line),
                     "high": _text(level.high),
                     "fib": [{"ratio": ratio, "price": _text(price)} for ratio, price in level.fib],
+                    "cover_start": None
+                    if level.cover_start is None
+                    else level.cover_start.isoformat(),
+                    "cover_day": level.cover_day if level.cover_day <= SHORT_COVER_DAYS else None,
                 }
-                for level in window_levels(window, bars)
+                for level in levels
             ]
             windows.append(document)
     return {
@@ -572,6 +643,8 @@ def backtest_levels(
         for level in window_levels(window, bars):
             values = {SURGE_HOLD_RATIOS[ratio]: float(price) for ratio, price in level.fib}
             values["hold"] = float(level.hold_line)
+            if level.cover_day <= SHORT_COVER_DAYS:
+                values["cover"] = float(level.high)
             levels[level.session_date.isoformat()] = values
     return levels, notes
 
@@ -608,14 +681,15 @@ def surge_hold_report(
             unknown_symbols.append(symbol)
             continue
         try:
-            found_windows, _bars = judge_symbol(
+            found_windows, symbol_bars = judge_symbol(
                 symbol, dates, instrument_id, calendar, get_bars, last_session, now
             )
         except Exception as exc:  # a provider error leaves this symbol out, said why
             failures.append({"symbol": symbol, "error": type(exc).__name__, "message": str(exc)})
             continue
         for found in found_windows:
-            windows.append(_window_document(found, entries, instrument_id))
+            cover = short_cover(found, window_levels(found, symbol_bars), calendar)
+            windows.append(_window_document(found, entries, instrument_id, cover))
     windows.sort(key=lambda item: (item["d0"], item["symbol"]))
     return {
         "kind": "surge_hold_windows",
@@ -668,7 +742,10 @@ def _record_document(record: SessionRecord) -> dict[str, Any]:
 
 
 def _window_document(
-    window: HoldWindow, entries: list[RegularEntry], instrument_id: str
+    window: HoldWindow,
+    entries: list[RegularEntry],
+    instrument_id: str,
+    cover: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     first = min(
         (entry for entry in entries if entry.session_date == window.d0),
@@ -700,6 +777,7 @@ def _window_document(
             }
             for day in window.days
         ],
+        "short_cover": cover,
         "note": window.note,
     }
 
@@ -707,19 +785,30 @@ def _window_document(
 # -- command line ----------------------------------------------------------------------
 
 
+def _cover_text(cover: Mapping[str, Any] | None) -> str:
+    """`3/5→12-08` while active, `exp 12-05` or `end 12-04`: the short-covering window."""
+    if not cover:
+        return "-"
+    ends = str(cover["ends_on"])[5:]
+    if cover["status"] == "active":
+        return f"{cover['day']}/{SHORT_COVER_DAYS}→{ends}"
+    return ("exp " if cover["status"] == "expired" else "end ") + ends
+
+
 def format_table(document: Mapping[str, Any]) -> str:
     """One line per window, for reading in a terminal."""
     lines = [
         f"D0 {document['from_date']}..{document['to_date']}, judged through "
         f"{document['judged_through']} ({document['definition']['version']})",
-        "D0          symbol   hold line    status   held  D+now  end         reentries",
+        "D0          symbol   hold line    status   held  D+now  end         cover      reentries",
     ]
     for item in document["windows"]:
         lines.append(
             f"{item['d0']}  {item['symbol']:<7}  {item['hold_line'] or '-':<11}  "
             f"{item['status']:<7}  {item['held_days']:>4}  "
             f"{'' if item['current_offset'] is None else item['current_offset']:>5}  "
-            f"{item['end_date'] or '':<10}  {','.join(item['reentries'])}"
+            f"{item['end_date'] or '':<10}  {_cover_text(item.get('short_cover')):<9}  "
+            f"{','.join(item['reentries'])}"
         )
     summary = document["summary"]
     lines.append(

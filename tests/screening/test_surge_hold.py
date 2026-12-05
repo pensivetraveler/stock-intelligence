@@ -25,6 +25,7 @@ from services.screening.surge_hold import (
     format_table,
     hold_windows,
     session_record,
+    short_cover,
     window_levels,
 )
 
@@ -136,23 +137,27 @@ def test_window_holds_until_the_first_close_below_the_hold_line() -> None:
     assert [day.held for day in window.days] == [True, True, False]
 
 
-def test_entry_after_the_window_or_on_its_last_day_starts_a_new_d0() -> None:
+def test_an_entry_on_the_break_day_continues_the_window_then_a_later_one_starts_anew() -> None:
     days = sessions(date(2026, 11, 6), 6)
     found = bars(
         days,
         [
             ("4.00", "4.10"),
             ("4.20", "6.00"),  # D0
-            ("3.00", "3.50"),  # closes below 4.00: ended; an entry today is a new D0
-            ("3.20", "3.60"),  # held against the new L = min(4.20, 3.00) = 3.00
+            ("3.00", "3.50"),  # an entry intraday, then closes below 4.00: the window ends
+            ("3.20", "3.60"),  # an entry: a new D0, L = min(3.00, 3.20) = 3.00
             ("3.10", "3.30"),
             ("3.05", "3.40"),
         ],
     )
-    first, second = hold_windows("SURGE", [days[1], days[2]], found, days)
+    first, second = hold_windows("SURGE", [days[1], days[2], days[3]], found, days)
     assert first.status == "ended" and first.end_date == days[2]
-    assert second.d0 == days[2] and second.hold_line == Decimal("3.00")
-    assert second.status == "holding" and second.held_days == 3
+    assert first.reentries == [days[2]]
+    assert second.d0 == days[3] and second.hold_line == Decimal("3.00")
+    assert second.status == "holding" and second.held_days == 2
+    # Only the break-day entry: no new window after it.
+    (only,) = hold_windows("SURGE", [days[1], days[2]], found, days)
+    assert only.end_date == days[2] and only.reentries == [days[2]]
 
 
 def test_missing_bars_are_reported_not_guessed() -> None:
@@ -328,3 +333,57 @@ def test_series_api_gives_one_symbols_levels(tmp_path: Path) -> None:
     assert last["session_date"] == "2026-11-12"
     assert {item["ratio"]: item["price"] for item in last["fib"]}["0.5"] == "5.4"
     assert json.loads(SERIES_FIXTURE.read_text(encoding="utf-8")) == document
+
+
+def test_short_cover_window_restarts_on_new_highs_and_ends_with_the_window() -> None:
+    calendar = UsEquityCalendar("XNAS")
+    days = sessions(date(2026, 11, 6), 10)  # 11-06 .. 11-19
+
+    def found_bars(rows: list[tuple[str, str, str]]) -> dict[date, DailyBar]:
+        return {
+            day: DailyBar(day, Decimal(low), Decimal(close), Decimal(high))
+            for day, (low, close, high) in zip(days, rows, strict=True)
+        }
+
+    rows = [
+        ("4.00", "4.10", "4.20"),  # before D0
+        ("4.20", "6.00", "6.50"),  # D0 11-09: new high, day 1
+        ("5.00", "5.50", "7.00"),  # 11-10: new high, day 1 again
+        ("5.00", "5.50", "6.90"),  # day 2
+        ("5.00", "5.50", "6.90"),  # day 3
+        ("5.00", "5.50", "6.90"),  # day 4
+        ("5.00", "5.50", "6.90"),  # day 5 (11-16)
+        ("5.00", "5.50", "6.90"),  # day 6: expired
+        ("5.00", "5.50", "6.90"),
+        ("5.00", "5.50", "6.90"),
+    ]
+    bars_ = found_bars(rows)
+    (window,) = hold_windows("SURGE", [days[1]], bars_, days)
+    levels = window_levels(window, bars_)
+    assert [(lv.cover_start, lv.cover_day) for lv in levels[:3]] == [
+        (days[1], 1),
+        (days[2], 1),
+        (days[2], 2),
+    ]
+    cover = short_cover(window, levels, calendar)
+    assert cover == {
+        "start": "2026-11-10",
+        "day": None,
+        "status": "expired",
+        "ends_on": "2026-11-16",
+        "new_highs": ["2026-11-09", "2026-11-10"],
+    }
+    # Still within the days while holding: active, planned end four sessions after the high.
+    cover = short_cover(window, levels[:4], calendar)
+    assert cover is not None and cover["status"] == "active" and cover["day"] == 3
+    # The hold window ends on day 3: the covering window ends with it.
+    rows[4] = ("3.50", "3.90", "4.50")  # closes below 4.00 on 11-12
+    bars_ = found_bars(rows)
+    (window,) = hold_windows("SURGE", [days[1]], bars_, days)
+    cover = short_cover(window, window_levels(window, bars_), calendar)
+    assert cover is not None
+    assert (cover["status"], cover["ends_on"], cover["day"]) == (
+        "ended_with_window",
+        "2026-11-12",
+        3,
+    )

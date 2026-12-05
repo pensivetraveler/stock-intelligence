@@ -1,0 +1,227 @@
+{
+  "kind": "rule_candidates_response",
+  "schema_version": "0.1",
+  "created_at_utc": "2026-12-04T00:00:00Z",
+  "selection": {
+    "ledger": "broker",
+    "account_ref": "toss",
+    "from_date": null,
+    "to_date": null,
+    "instrument_ids": null,
+    "trade_count": 38,
+    "trade_ids": ["flat:broker:brk-0", "flat:broker:brk-1", "flat:broker:brk-2"]
+  },
+  "inference_version": "rule-inference-1",
+  "timeframe": "1d",
+  "snapshot": "previous_session_close",
+  "entries": 38,
+  "min_entries": 30,
+  "explanatory_only": false,
+  "fit_until": "2026-11-18",
+  "features": [
+    {
+      "key": "rsi14",
+      "label": "RSI(14)",
+      "status": "used",
+      "reason": null
+    },
+    {
+      "key": "close_sma20",
+      "label": "close/SMA(20)",
+      "status": "used",
+      "reason": null
+    },
+    {
+      "key": "close_sma60",
+      "label": "close/SMA(60)",
+      "status": "used",
+      "reason": null
+    },
+    {
+      "key": "volume_avg20",
+      "label": "volume/avg volume(20)",
+      "status": "used",
+      "reason": null
+    },
+    {
+      "key": "close_5d",
+      "label": "close/close 5 sessions ago",
+      "status": "used",
+      "reason": null
+    },
+    {
+      "key": "close_high20",
+      "label": "close/20-session high",
+      "status": "used",
+      "reason": null
+    },
+    {
+      "key": "bbpb20",
+      "label": "Bollinger %B(20)",
+      "status": "used",
+      "reason": null
+    },
+    {
+      "key": "atr14_pct",
+      "label": "ATR(14)/close",
+      "status": "used",
+      "reason": null
+    }
+  ],
+  "skipped": [],
+  "exit": {
+    "closed_trades": 38,
+    "take_profit_pct": "6",
+    "stop_loss_pct": "2",
+    "median_holding_days": "2"
+  },
+  "candidates": [
+    {
+      "label": "volume/avg volume(20) ≥ 3.11",
+      "conditions": [
+        {
+          "feature": "volume_avg20",
+          "op": "gte",
+          "threshold": "3.11",
+          "label": "volume/avg volume(20) ≥ 3.11"
+        }
+      ],
+      "fit_score": "1.0000",
+      "definition": {
+        "type": "rules",
+        "entry": {
+          "op": "gte",
+          "left": {
+            "price": "volume"
+          },
+          "right": {
+            "indicator": "volma",
+            "params": {
+              "length": 20
+            },
+            "output": "average",
+            "mult": "3.11"
+          }
+        },
+        "exit": null,
+        "sizing": {
+          "mode": "percent_equity",
+          "value": "10"
+        },
+        "stop_loss_pct": "2",
+        "take_profit_pct": "6",
+        "max_positions": 10
+      },
+      "fit": {
+        "entries": 27,
+        "caught": 27,
+        "recall": "1.0000",
+        "control_days": 189,
+        "control_fired": 0,
+        "control_rate": "0.0000"
+      },
+      "check": {
+        "entries": 11,
+        "caught": 8,
+        "recall": "0.7273",
+        "control_days": 55,
+        "control_fired": 0,
+        "control_rate": "0.0000"
+      }
+    },
+    {
+      "label": "close/SMA(60) ≥ 0.99 & close/close 5 sessions ago ≥ 0.976 & ATR(14)/close ≤ 0.0234",
+      "conditions": [
+        {
+          "feature": "close_sma60",
+          "op": "gte",
+          "threshold": "0.99",
+          "label": "close/SMA(60) ≥ 0.99"
+        },
+        {
+          "feature": "close_5d",
+          "op": "gte",
+          "threshold": "0.976",
+          "label": "close/close 5 sessions ago ≥ 0.976"
+        },
+        {
+          "feature": "atr14_pct",
+          "op": "lte",
+          "threshold": "0.0234",
+          "label": "ATR(14)/close ≤ 0.0234"
+        }
+      ],
+      "fit_score": "0.3280",
+      "definition": {
+        "type": "rules",
+        "entry": {
+          "all": [
+            {
+              "op": "gte",
+              "left": {
+                "price": "close"
+              },
+              "right": {
+                "indicator": "sma",
+                "params": {
+                  "length": 60
+                },
+                "output": "value",
+                "mult": "0.99"
+              }
+            },
+            {
+              "op": "gte",
+              "left": {
+                "price": "close"
+              },
+              "right": {
+                "price": "close",
+                "offset": 5,
+                "mult": "0.976"
+              }
+            },
+            {
+              "op": "lte",
+              "left": {
+                "indicator": "atr",
+                "params": {
+                  "length": 14
+                },
+                "output": "value"
+              },
+              "right": {
+                "price": "close",
+                "mult": "0.0234"
+              }
+            }
+          ]
+        },
+        "exit": null,
+        "sizing": {
+          "mode": "percent_equity",
+          "value": "10"
+        },
+        "stop_loss_pct": "2",
+        "take_profit_pct": "6",
+        "max_positions": 10
+      },
+      "fit": {
+        "entries": 27,
+        "caught": 23,
+        "recall": "0.8519",
+        "control_days": 189,
+        "control_fired": 99,
+        "control_rate": "0.5238"
+      },
+      "check": {
+        "entries": 11,
+        "caught": 3,
+        "recall": "0.2727",
+        "control_days": 55,
+        "control_fired": 19,
+        "control_rate": "0.3455"
+      }
+    }
+  ]
+}
