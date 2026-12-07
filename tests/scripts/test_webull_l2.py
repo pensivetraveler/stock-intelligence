@@ -169,16 +169,57 @@ def test_tall_crops_are_read_in_overlapping_strips(monkeypatch: pytest.MonkeyPat
     ]
 
     # A row at crop y 515 (centre 525) sits in both the first and second strip; it is kept once.
-    def fake_run_json(command: list[str]) -> dict:
-        top = int(command[3].split(",")[1])
+    def strip_result(crop: str) -> dict:
+        top = int(crop.split(",")[1])
         row = 1015 - top  # the row's top in this strip's pixels
         items = [box("1.680", 300, row, h=20)] if 0 <= row <= 560 else []
         return {"width": 690, "height": 0, "items": items}
+
+    calls: list[list[str]] = []
+
+    def fake_run_json(command: list[str]) -> dict:
+        calls.append(command)
+        assert command[1] == "ocr-many"
+        return {"results": [strip_result(crop) for crop in command[3:]]}
 
     monkeypatch.setattr(trial, "run_json", fake_run_json)
     ocr = trial.ocr_crop(Path("vision_ocr"), Path("x.png"), "100,500,690,1100")
     assert ocr["width"] == 690 and ocr["height"] == 1100
     assert [(item["text"], item["y"]) for item in ocr["items"]] == [("1.680", 515)]
+    assert len(calls) == 1  # one helper call decodes the screenshot once
+
+
+def test_panels_are_read_with_their_symbols_in_one_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    layout = {
+        "header": {"y": 0, "h": 40},
+        "table": {"y": 100, "h": 400},
+        "panels": [{"x": 0, "w": 690}, {"x": 700, "w": 690}],
+    }
+
+    def fake_run_json(command: list[str]) -> dict:
+        out = []
+        for crop in command[3:]:
+            x, y = (int(v) for v in crop.split(",")[:2])
+            if y == 0:
+                out.append(
+                    {"items": [box("Q", 5, 5, w=10), box("INV" if x == 0 else "QXL", 20, 5)]}
+                )
+            else:
+                out.append({"items": [box("100", 12, 20), box("1.680", 272, 22)]})
+        return {"results": out}
+
+    monkeypatch.setattr(trial, "run_json", fake_run_json)
+    template = json.loads(
+        (Path(trial.__file__).parent / "templates" / "order_book_l2.json").read_text()
+    )
+    reads = trial.read_panels(
+        Path("vision_ocr"), Path("x.png"), trial.layout_panels(layout), template
+    )
+    assert [(symbol, len(parsed["bids"])) for symbol, _, _, parsed in reads] == [
+        ("INV", 1),
+        ("QXL", 1),
+    ]
+    assert trial.panel_symbol({"items": [box("Q", 0, 0), box("1.84", 50, 0)]}) is None
 
 
 def test_the_order_book_template_reads_a_webull_row() -> None:
@@ -199,3 +240,25 @@ def test_the_order_book_template_reads_a_webull_row() -> None:
     parsed = trial.parse(row, template)
     assert [(b["size"], b["price"]) for b in parsed["bids"]] == [("100", "1.680")]
     assert [(a["price"], a["size"]) for a in parsed["asks"]] == [("2.000", "2137")]
+
+
+def test_an_unchanged_screenshot_is_not_stored_twice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fake_capture(window_id: int, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"same picture")
+
+    monkeypatch.setattr(trial, "capture_window", fake_capture)
+    monkeypatch.setattr(
+        trial, "read_frame", lambda *a: ({"items": []}, 1, trial.parse({"items": []}, None))
+    )
+    args = type("Args", (), {"data_dir": str(tmp_path), "symbol": "amd", "crop": None})()
+    args.keep_images = False
+    connection = trial.open_store(tmp_path)
+    clock = lambda: datetime(2026, 12, 8, 15, 0, tzinfo=timezone.utc)  # noqa: E731
+    assert len(trial.capture_once(args, Path("bin"), connection, 1, None, clock)) == 1
+    with pytest.raises(trial.StaleFrame):
+        trial.capture_once(args, Path("bin"), connection, 1, None, clock)
+    assert connection.execute("SELECT count(*) FROM captures").fetchone()[0] == 1
+    assert not list(tmp_path.glob("images/**/*.png"))
