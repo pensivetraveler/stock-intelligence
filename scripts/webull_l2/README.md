@@ -18,5 +18,12 @@
 .venv/bin/python scripts/webull_l2/webull_l2.py purge-images              # 시험 뒤
 ```
 
+첫 장중 캡처 결과(2026-12-07, 프리마켓):
+
+- 화면은 `Order Book (L2)` 패널입니다. 열은 `Size | Bid | (단계 수 50) | Ask | Size`이고 **가격대별로 합친 수량**만 나옵니다. MPID, 주문 건수, 주문 단위(L3) 정보는 없습니다. 패널 아래에 "Level 2 Market Data is powered by Nasdaq TotalView"라고 적혀 있습니다. 미국 전체 시장이 아니라 Nasdaq 호가로 봅니다(추정, 확인 안 됨).
+- 한쪽에 최대 50단계까지 보입니다. `Overnight Consolidated LV2` 패널은 구독하지 않아 비어 있고, 시험에서 쓰지 않습니다.
+- 판독할 때는 패널 하나의 표 부분(깊이 그래프 아래)만 `--crop`으로 자르고 `templates/order_book_l2.json`을 씁니다. 3008×1692 창(Retina 픽셀 6016×3384)에 패널 7개를 띄운 경우, 첫 패널은 `--crop 102,480,690,2080`이고 다음 패널은 x에 약 692씩 더합니다. 창 배치가 바뀌면 `ocr <캡처> --crop ... --rows`로 다시 확인합니다.
+- 세로로 긴 영역을 한 번에 넘기면 Vision이 한 열을 통째로 빠뜨리는 일이 있어서(INLF 매수 열), 잘라 낸 영역을 520픽셀 띠로 나눠 읽습니다. 패널 하나를 읽는 데 약 3초가 걸리므로, `run`의 실제 간격은 2초보다 깁니다.
+
 - 데이터: `~/Library/Application Support/siw-webull-l2-trial/`. 출처는 `webull_screen_ocr`이고, 시각은 캡처 시각(근사)입니다.
 - 다른 시세와 섞지 않고, 실행기나 스크리닝에도 쓰지 않습니다.

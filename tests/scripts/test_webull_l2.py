@@ -150,3 +150,52 @@ def test_frames_are_stored_as_their_own_source_and_images_can_be_purged(tmp_path
     assert trial.purge_images(tmp_path, connection) == 1
     assert not image.exists()
     assert connection.execute("SELECT image_path FROM captures").fetchone() == (None,)
+
+
+def test_stray_punctuation_after_a_number_is_dropped() -> None:
+    assert trial.clean_number_text("0.1680.") == "0.1680"
+    assert trial.clean_number_text("0.1815-") == "0.1815"
+    assert trial.clean_number_text("--") == "--"
+    assert trial.clean_number_text("Ask") == "Ask"
+
+
+def test_tall_crops_are_read_in_overlapping_strips(monkeypatch: pytest.MonkeyPatch) -> None:
+    parts = trial.strips("100,500,690,1100", height=520, overlap=60)
+    assert [(top, h) for _, top, _, h, _, _ in parts] == [(500, 550), (990, 580), (1510, 90)]
+    assert [(keep_from, keep_to) for *_, keep_from, keep_to in parts] == [
+        (0, 520),
+        (30, 550),
+        (30, 90),
+    ]
+
+    # A row at crop y 515 (centre 525) sits in both the first and second strip; it is kept once.
+    def fake_run_json(command: list[str]) -> dict:
+        top = int(command[3].split(",")[1])
+        row = 1015 - top  # the row's top in this strip's pixels
+        items = [box("1.680", 300, row, h=20)] if 0 <= row <= 560 else []
+        return {"width": 690, "height": 0, "items": items}
+
+    monkeypatch.setattr(trial, "run_json", fake_run_json)
+    ocr = trial.ocr_crop(Path("vision_ocr"), Path("x.png"), "100,500,690,1100")
+    assert ocr["width"] == 690 and ocr["height"] == 1100
+    assert [(item["text"], item["y"]) for item in ocr["items"]] == [("1.680", 515)]
+
+
+def test_the_order_book_template_reads_a_webull_row() -> None:
+    template = json.loads(
+        (Path(trial.__file__).parent / "templates" / "order_book_l2.json").read_text()
+    )
+    row = {
+        "width": 690,
+        "height": 60,
+        "items": [
+            box("100", 12, 20),
+            box("1.680", 272, 22),
+            box("50", 335, 20, w=20),
+            box("2.000.", 352, 20),
+            box("2,137", 600, 20),
+        ],
+    }
+    parsed = trial.parse(row, template)
+    assert [(b["size"], b["price"]) for b in parsed["bids"]] == [("100", "1.680")]
+    assert [(a["price"], a["size"]) for a in parsed["asks"]] == [("2.000", "2137")]

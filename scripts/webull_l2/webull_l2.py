@@ -110,6 +110,13 @@ class Box:
         return self.y + self.h / 2
 
 
+def clean_number_text(text: str) -> str:
+    """Drop a stray trailing '.', '-' or ',' Vision adds to a number ("0.1680." seen 2026-12-07)."""
+    if any(ch.isdigit() for ch in text):
+        return text.rstrip(".-,") or text
+    return text
+
+
 def boxes_of(ocr: dict[str, Any], min_confidence: float = 0.0) -> list[Box]:
     out = []
     for item in ocr.get("items", []):
@@ -125,7 +132,7 @@ def boxes_of(ocr: dict[str, Any], min_confidence: float = 0.0) -> list[Box]:
             start = text.index(part, int(offset))
             out.append(
                 Box(
-                    part,
+                    clean_number_text(part),
                     confidence,
                     float(item["x"]) + start * width,
                     float(item["y"]),
@@ -370,11 +377,52 @@ def load_template(path: str | None) -> dict[str, Any] | None:
     return None if path is None else dict(json.loads(Path(path).read_text()))
 
 
+STRIP_HEIGHT = 520  # pixels; about 13 rows of the Webull panel on a Retina screen
+STRIP_OVERLAP = 60  # a row cut by one strip's edge is read whole by the next
+
+
+def strips(
+    crop: str, height: int = STRIP_HEIGHT, overlap: int = STRIP_OVERLAP
+) -> list[tuple[int, int, int, int, int, int]]:
+    """Cut a tall crop into overlapping horizontal strips.
+
+    Vision drops whole columns when one tall, mostly dark panel is read at once (seen on
+    2026-12-07: the bid column of a thin book vanished). Strips of ~13 rows read reliably.
+    Each strip is (x, top, w, h, keep_from, keep_to): boxes whose centre falls in
+    [keep_from, keep_to) (crop coordinates) belong to that strip, so overlaps are not doubled.
+    """
+    x, y, w, h = (int(float(part)) for part in crop.split(","))
+    out = []
+    start = 0
+    while start < h:
+        end = min(h, start + height)
+        top = max(0, start - overlap // 2)
+        bottom = min(h, end + overlap // 2)
+        out.append((x, y + top, w, bottom - top, start - top, end - top))
+        start = end
+    return out
+
+
+def ocr_crop(binary: Path, image: Path, crop: str | None) -> dict[str, Any]:
+    """OCR the crop in strips; item coordinates stay relative to the whole crop."""
+    if not crop:
+        return dict(run_json([str(binary), "ocr", str(image)]))
+    _, crop_y, width, height = (int(float(part)) for part in crop.split(","))
+    items: list[dict[str, Any]] = []
+    for x, top, w, h, keep_from, keep_to in strips(crop):
+        part = dict(run_json([str(binary), "ocr", str(image), f"{x},{top},{w},{h}"]))
+        for item in part.get("items", []):
+            centre = float(item["y"]) + float(item["h"]) / 2
+            if keep_from <= centre < keep_to:
+                items.append({**item, "y": float(item["y"]) + top - crop_y})
+    return {"width": width, "height": height, "items": items}
+
+
 def read_frame(
     binary: Path, image: Path, crop: str | None, template: dict[str, Any] | None
 ) -> tuple[dict[str, Any], int, dict[str, Any]]:
     started = time.monotonic()
-    ocr = dict(run_json([str(binary), "ocr", str(image), *([crop] if crop else [])]))
+    ocr = ocr_crop(binary, image, crop)
     elapsed = int((time.monotonic() - started) * 1000)
     return ocr, elapsed, parse(ocr, template)
 
