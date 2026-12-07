@@ -44,6 +44,7 @@ KST = ZoneInfo("Asia/Seoul")
 # 날짜 헬퍼
 # ---------------------------------------------------------------------------
 
+
 def prev_weekday(d: date) -> date:
     """d 이전 평일 (토→금, 일→금, 그 외→하루 전)."""
     day = d - timedelta(days=1)
@@ -55,6 +56,7 @@ def prev_weekday(d: date) -> date:
 # ---------------------------------------------------------------------------
 # API 호출
 # ---------------------------------------------------------------------------
+
 
 def fetch_candidates(api_base: str, session_date: date) -> list[str]:
     """GET /v1/screening/candidates?session_date=YYYY-MM-DD → 종목 목록(순서 유지).
@@ -95,6 +97,7 @@ def fetch_candidates(api_base: str, session_date: date) -> list[str]:
 # 패널 배정
 # ---------------------------------------------------------------------------
 
+
 def assign_panels(
     today_symbols: list[str],
     yesterday_symbols: list[str],
@@ -130,21 +133,25 @@ def assign_panels(
 # 메인
 # ---------------------------------------------------------------------------
 
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--today",
-                        help="오늘 날짜 YYYY-MM-DD (기본: 미국 동부 오늘)")
-    parser.add_argument("--yesterday",
-                        help="어제 날짜 YYYY-MM-DD (기본: 오늘의 직전 평일)")
-    parser.add_argument("--api", default="http://localhost:8765",
-                        help="SIW API 베이스 URL (기본: http://localhost:8765)")
-    parser.add_argument("--panels", type=int, default=7,
-                        help="패널 수 (기본: 7)")
-    parser.add_argument("--out", default=str(HERE / "panels_today.json"),
-                        help="출력 파일 경로 (기본: scripts/webull_l2/panels_today.json)")
-    parser.add_argument("--force", action="store_true",
-                        help="같은 날짜라도 덮어씀")
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("--today", help="오늘 날짜 YYYY-MM-DD (기본: 미국 동부 오늘)")
+    parser.add_argument("--yesterday", help="어제 날짜 YYYY-MM-DD (기본: 오늘의 직전 평일)")
+    parser.add_argument(
+        "--api",
+        default="http://localhost:8765",
+        help="SIW API 베이스 URL (기본: http://localhost:8765)",
+    )
+    parser.add_argument("--panels", type=int, default=7, help="패널 수 (기본: 7)")
+    parser.add_argument(
+        "--out",
+        default=str(HERE / "panels_today.json"),
+        help="출력 파일 경로 (기본: scripts/webull_l2/panels_today.json)",
+    )
+    parser.add_argument("--force", action="store_true", help="같은 날짜라도 덮어씀")
     args = parser.parse_args(argv)
 
     now_et = datetime.now(NEW_YORK)
@@ -159,8 +166,10 @@ def main(argv: list[str] | None = None) -> int:
         try:
             existing = json.loads(out_path.read_text())
             if existing.get("session_date") == today_date.isoformat():
-                print(f"이미 {today_date} 패널 파일이 있습니다. --force로 덮어쓸 수 있습니다.",
-                      file=sys.stderr)
+                print(
+                    f"이미 {today_date} 패널 파일이 있습니다. --force로 덮어쓸 수 있습니다.",
+                    file=sys.stderr,
+                )
                 return 0
         except Exception:
             pass
