@@ -115,6 +115,26 @@ def test_day_summary_counts_stage2_and_long_gaps_only(tmp_path: Path) -> None:
     assert summary == {"candidate_count": 4, "stage2_pass_count": 3, "gap_count": 1}
 
 
+def test_day_summary_leaves_out_a_copy_not_pulled_yet_while_the_session_runs(
+    tmp_path: Path,
+) -> None:
+    # A mini PC copy backed up 20 minutes into 11-10, its watch still recording; the next
+    # pull is not here yet.
+    start = NEXT.pre_open_utc + timedelta(minutes=1)
+    snapshot = start + timedelta(minutes=20)
+    pulled_watch(tmp_path, start)
+    write_manifest(tmp_path, {CONDITION_FILE: snapshot})
+    during = snapshot + timedelta(minutes=5)
+    after = datetime(2026, 11, 11, 15, 0, tzinfo=timezone.utc)
+    screening = ScreeningStore(tmp_path / "screening.sqlite3", lambda: during)
+    live = day_summary(tmp_path, screening, CONDITION.name, CALENDAR, NEXT.session_date, during)
+    later = day_summary(tmp_path, screening, CONDITION.name, CALENDAR, NEXT.session_date, after)
+    screening.close()
+    assert live["gap_count"] == 0
+    # Never pulled again after the close: the rest of the day is missing from this Mac.
+    assert later["gap_count"] == 1
+
+
 def test_day_summary_is_empty_when_the_record_cannot_be_read(tmp_path: Path) -> None:
     record(tmp_path)
     now = datetime(2026, 11, 11, 15, 0, tzinfo=timezone.utc)
