@@ -515,6 +515,8 @@ def capture_once(
         image.unlink(missing_ok=True)
         raise StaleFrame("the window did not redraw since the last frame (hidden or locked?)")
     args.last_digest = digest
+    # frame_id: 같은 캡처에서 나온 모든 패널 행을 묶는 식별자
+    frame_id = f"{stamp[:15]}_{digest[:8]}"
     results: list[dict[str, Any]] = []
     try:
         if layout:
@@ -535,7 +537,12 @@ def capture_once(
                 note=f"panel {index + 1}" if layout else None,
             )
             results.append(
-                {"id": row_id, "symbol": (symbol or f"PANEL{index + 1}").upper(), "ocr_ms": ocr_ms}
+                {
+                    "frame_id": frame_id,
+                    "id": row_id,
+                    "symbol": (symbol or f"PANEL{index + 1}").upper(),
+                    "ocr_ms": ocr_ms,
+                }
                 | parsed
             )
     finally:
