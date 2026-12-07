@@ -11885,6 +11885,18 @@ export interface ScreeningSessions {
           "condition" | "manual" | "checks",
           "condition" | "manual" | "checks",
         ];
+    /**
+     * 디자인-siw-cand-1: condition and added symbols of the day, each once, read like GET /v1/screening/candidates at min(now, post_close). Absent when the day's record could not be read.
+     */
+    candidate_count?: number;
+    /**
+     * Candidates whose stage 2 verdict (ADR 0057 §2) is passed; a candidate without a news check passes as unconfirmed, as in the panel. null when the day has no news check.
+     */
+    stage2_pass_count?: number | null;
+    /**
+     * Condition record gaps longer than 120 seconds (the designed one-minute wait before the first watch and reconnects of a few seconds are left out).
+     */
+    gap_count?: number;
   }[];
 }
 /**

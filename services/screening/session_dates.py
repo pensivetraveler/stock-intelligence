@@ -7,8 +7,18 @@ A session has a record when one of these holds something for it:
 - `manual`: a symbol the user added to that session;
 - `checks`: a stored check of that session.
 
-Only listing which days exist; what each day holds is read by `GET /v1/screening/candidates`
-with its own cutoff. Sessions after today's (New York) are never listed.
+Each day also carries a short summary for the day list (디자인-siw-cand-1), read the same
+way as `GET /v1/screening/candidates` at the same cutoff (`min(now, post_close)`):
+
+- `candidate_count`: condition symbols and added symbols, each once;
+- `stage2_pass_count`: candidates whose stage 2 verdict is `passed` (a candidate without a
+  news check passes as unconfirmed, as in the panel); `null` when the day has no news check;
+- `gap_count`: record gaps longer than `GAP_SUMMARY_SECONDS`. The designed one-minute wait
+  before the first watch and reconnects of a few seconds are left out, so the mark means
+  the record really missed part of the day.
+
+A day whose record cannot be read (a copy being replaced, say) carries no summary rather
+than a wrong one. Sessions after today's (New York) are never listed.
 """
 
 from __future__ import annotations
@@ -19,6 +29,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from services.market_data.calendar import NEW_YORK, UsEquityCalendar
+from services.screening.candidates import read_condition
+from services.screening.material import stage2_by_symbol, stage2_verdict
 from services.screening.record_copies import (
     CONDITION_FILE,
     WATCH_RENEW_SECONDS,
@@ -27,6 +39,8 @@ from services.screening.record_copies import (
 from services.screening.store import ScreeningStore
 
 SOURCES = ("condition", "manual", "checks")
+#: A record gap counts in the day summary only when longer than this.
+GAP_SUMMARY_SECONDS = 120
 
 
 def _parse(text: str) -> datetime:
@@ -119,8 +133,10 @@ def recorded_sessions(
     calendar: UsEquityCalendar,
     latest: date | None,
     limit: int,
+    now: datetime | None = None,
 ) -> list[dict[str, object]]:
-    """Sessions with a record, newest first, none after `latest` (today's session)."""
+    """Sessions with a record, newest first, none after `latest` (today's session).
+    With `now`, each day carries its summary (`day_summary`)."""
     by_source: dict[str, Iterable[date]] = {
         "condition": condition_dates(data_dir, condition_name, calendar),
         "manual": screening.manual_dates(),
@@ -134,7 +150,51 @@ def recorded_sessions(
             if calendar.window_for_date(day) is None:
                 continue
             days.setdefault(day, []).append(source)
+    listed = sorted(days, reverse=True)[:limit]
+    if now is None:
+        return [{"session_date": day.isoformat(), "sources": days[day]} for day in listed]
     return [
-        {"session_date": day.isoformat(), "sources": days[day]}
-        for day in sorted(days, reverse=True)[:limit]
+        {
+            "session_date": day.isoformat(),
+            "sources": days[day],
+            **day_summary(data_dir, screening, condition_name, calendar, day, now),
+        }
+        for day in listed
     ]
+
+
+def day_summary(
+    data_dir: Path,
+    screening: ScreeningStore,
+    condition_name: str,
+    calendar: UsEquityCalendar,
+    day: date,
+    now: datetime,
+) -> dict[str, object]:
+    """One day's counts for the day list; empty when its record cannot be read."""
+    window = calendar.window_for_date(day)
+    if window is None:
+        return {}
+    cutoff = min(now, window.post_close_utc)
+    try:
+        watched, _ = read_condition(data_dir, window, cutoff, condition_name, now=now)
+    except sqlite3.Error:
+        return {}
+    symbols = {item.symbol for item in watched.symbols}
+    symbols.update(symbol for symbol, _ in screening.manual(day))
+    verdicts = stage2_by_symbol(screening, day)
+    passed = sum(
+        1
+        for symbol in symbols
+        if (verdicts.get(symbol) or stage2_verdict(None))["outcome"] == "passed"
+    )
+    gaps = sum(
+        1
+        for gap in watched.coverage.gaps
+        if (_parse(gap.to_utc) - _parse(gap.from_utc)).total_seconds() > GAP_SUMMARY_SECONDS
+    )
+    return {
+        "candidate_count": len(symbols),
+        "stage2_pass_count": passed if verdicts else None,
+        "gap_count": gaps,
+    }

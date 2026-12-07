@@ -16,7 +16,7 @@ from services.api.screening_routes import register_screening_routes
 from services.collector.condition_watch import ConditionWatchStore
 from services.market_data.broker_common import instrument_listing
 from services.screening.record_copies import CONDITION_FILE
-from services.screening.session_dates import condition_dates, watch_spans
+from services.screening.session_dates import condition_dates, day_summary, watch_spans
 from services.screening.store import ScreeningStore
 from tests.backtest.test_backtest_api import synthetic_bars
 from tests.screening.test_record_copies import NEXT, pulled_watch, write_manifest
@@ -74,14 +74,56 @@ def test_sessions_lists_every_source_newest_first(tmp_path: Path) -> None:
     screening.close()
     validate_document(document)
     assert document["latest_session_date"] == "2026-11-11"
-    assert document["sessions"] == [
-        {"session_date": "2026-11-10", "sources": ["condition"]},
-        {"session_date": "2026-11-09", "sources": ["condition", "manual"]},
-        {"session_date": "2026-11-05", "sources": ["manual"]},
-        {"session_date": "2026-11-03", "sources": ["checks"]},
+    assert [(row["session_date"], row["sources"]) for row in document["sessions"]] == [
+        ("2026-11-10", ["condition"]),
+        ("2026-11-09", ["condition", "manual"]),
+        ("2026-11-05", ["manual"]),
+        ("2026-11-03", ["checks"]),
     ]
+    summaries = {
+        row["session_date"]: (row["candidate_count"], row["stage2_pass_count"], row["gap_count"])
+        for row in document["sessions"]
+    }
+    # 11-09: CDT, AAPL, COIN, LATE from the record and TSLA added; the record stops after
+    # LATE (an unclosed watch), so the rest of the day is one long gap.
+    assert summaries["2026-11-09"] == (5, None, 1)
+    # A day with no condition record is one whole-day gap; a news check with no candidate
+    # still says the day had checks (0, not null).
+    assert summaries["2026-11-05"] == (1, None, 1)
+    assert summaries["2026-11-03"] == (0, 0, 1)
     assert [row["session_date"] for row in short["sessions"]] == ["2026-11-10", "2026-11-09"]
     assert bad.status_code == 422
+
+
+def news(session_date: str, symbol: str, filter_: str) -> dict[str, Any]:
+    """A finished news check whose conclusions pass (`no`) or exclude (`yes`) the symbol."""
+    conclusions = {"material": "present", "filter": filter_, "rationale": "yes"}
+    return {**check(session_date, symbol), "result": {"news_check": {"conclusions": conclusions}}}
+
+
+def test_day_summary_counts_stage2_and_long_gaps_only(tmp_path: Path) -> None:
+    # The record (CDT, AAPL, COIN, LATE) starts one minute into the window: that designed
+    # wait is not a gap in the summary. It stops after LATE: that long gap is.
+    record(tmp_path)
+    now = datetime(2026, 11, 11, 15, 0, tzinfo=timezone.utc)
+    screening = ScreeningStore(tmp_path / "screening.sqlite3", lambda: now)
+    screening.add_check(news("2026-11-09", "COIN", "yes"))  # excluded today
+    screening.add_check(news("2026-11-09", "AAPL", "no"))  # passed with a rationale
+    # CDT and LATE have no news check: they pass as unconfirmed, as in the panel.
+    summary = day_summary(tmp_path, screening, CONDITION.name, CALENDAR, date(2026, 11, 9), now)
+    screening.close()
+    assert summary == {"candidate_count": 4, "stage2_pass_count": 3, "gap_count": 1}
+
+
+def test_day_summary_is_empty_when_the_record_cannot_be_read(tmp_path: Path) -> None:
+    record(tmp_path)
+    now = datetime(2026, 11, 11, 15, 0, tzinfo=timezone.utc)
+    screening = ScreeningStore(tmp_path / "screening.sqlite3", lambda: now)
+    path = tmp_path / "screeners" / CONDITION_FILE
+    path.write_bytes(b"not a database" * 100)
+    summary = day_summary(tmp_path, screening, CONDITION.name, CALENDAR, date(2026, 11, 9), now)
+    screening.close()
+    assert summary == {}
 
 
 def test_sessions_needs_storage(tmp_path: Path) -> None:
