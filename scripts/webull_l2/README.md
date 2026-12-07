@@ -30,3 +30,61 @@
 
 - 데이터: `~/Library/Application Support/siw-webull-l2-trial/`. 출처는 `webull_screen_ocr`이고, 시각은 캡처 시각(근사)입니다.
 - 다른 시세와 섞지 않고, 실행기나 스크리닝에도 쓰지 않습니다.
+
+## 패널 종목 전환 도구 (ax_explore / webull_switch)
+
+Accessibility API를 사용해 Webull 패널의 종목을 프로그램으로 바꾸는 Swift 도구입니다.
+사용자가 직접 실행하며, Claude는 이 도구를 대신 실행하지 않습니다.
+
+### 컴파일
+
+```bash
+bash scripts/webull_l2/build_switch.sh
+```
+
+빌드 결과: `scripts/webull_l2/ax_explore`, `scripts/webull_l2/webull_switch`
+
+필수 권한: 시스템 설정 > 개인정보 보호 및 보안 > **손쉬운 사용** 에 이 터미널 앱 추가.
+
+### 1단계: 접근성 트리 탐색 (ax_explore)
+
+Webull이 AXUIElement를 통해 어떤 UI 요소를 드러내는지 확인합니다.
+
+```bash
+# 텍스트 필드 검색
+scripts/webull_l2/ax_explore --find textfield
+
+# 전체 트리 (깊이 3까지)
+scripts/webull_l2/ax_explore --max-depth 3
+```
+
+검색 필드가 보이면 `webull_switch`가 AX 모드로 직접 값을 씁니다.
+보이지 않으면 좌표 클릭 모드로 자동 전환됩니다.
+
+### 2단계: 종목 전환 (webull_switch)
+
+```bash
+# 사전 확인 (실제 입력 없이 좌표만 출력)
+scripts/webull_l2/webull_switch \
+    --layout scripts/webull_l2/templates/layout_7_panels.json \
+    --panel 1 --symbol LABT --dry-run
+
+# 실제 전환
+scripts/webull_l2/webull_switch \
+    --layout scripts/webull_l2/templates/layout_7_panels.json \
+    --panel 1 --symbol LABT
+
+# 창이 여러 개일 때 --window-id 지정
+scripts/webull_l2/webull_switch \
+    --layout scripts/webull_l2/templates/layout_7_panels.json \
+    --panel 1 --symbol LABT --window-id 7153
+```
+
+출력: `OK: panel=1 symbol=LABT` (성공) / 오류 메시지 + 종료 코드 2 (실패)
+
+### 안전 규칙
+
+- 클릭은 패널 헤더 띠 안에서만 (y 좌표가 header 범위를 벗어나면 오류)
+- 입력 가능한 키: 영문 대문자, 마침표, Backspace, Return, Escape
+- OCR 검증 불일치 시 Escape를 보내고 종료 코드 2 반환
+- 모든 클릭·입력 행위를 stderr에 기록
