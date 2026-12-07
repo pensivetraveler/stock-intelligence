@@ -130,14 +130,25 @@ describe("CandidateDaysScreen", () => {
     expect(
       screen.getByText("Stage 5 price levels: not shown yet (follow-up)."),
     ).toBeTruthy();
-    // The recorded days, newest first, with what each holds.
+    // Today first, then the recorded days newest first, each with what it holds.
     const days = screen
-      .getAllByRole("listitem")
-      .map((item) => item.textContent);
-    expect(days).toEqual([
-      "2026-11-10condition record",
-      "2026-11-09condition record · checks",
+      .getAllByRole("button", { pressed: false })
+      .concat(screen.getAllByRole("button", { pressed: true }))
+      .map((button) => button.getAttribute("aria-label"))
+      .filter((label) => label?.startsWith("2026-"));
+    expect(days.sort()).toEqual([
+      "2026-11-09 Mon · condition record · checks",
+      "2026-11-10 Tue · condition record",
     ]);
+    // The summary table is the default view; with no summary from the API its columns stay hidden.
+    expect(
+      screen
+        .getByRole("button", { name: "Summary" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(screen.getByRole("columnheader", { name: "Date" })).toBeTruthy();
+    expect(screen.queryByRole("columnheader", { name: "Cands" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "With gaps" })).toBeNull();
   });
 
   it("only reads a past session: no check run, refresh, add or look-again", async () => {
@@ -187,6 +198,9 @@ describe("CandidateDaysScreen", () => {
       />,
     );
     await screen.findByRole("heading", { name: "Candidates of 2026-11-10" });
+    // The form is folded away until asked for.
+    expect(screen.queryByLabelText("Another trading day")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Go to date…" }));
     const input = screen.getByLabelText("Another trading day");
     fireEvent.change(input, { target: { value: "2026-11-08" } });
     fireEvent.click(screen.getByRole("button", { name: "Show" }));
@@ -197,6 +211,113 @@ describe("CandidateDaysScreen", () => {
     expect(fake.candidates).toHaveBeenCalledTimes(1);
     fireEvent.change(input, { target: { value: "2026-11-06" } });
     fireEvent.click(screen.getByRole("button", { name: "Show" }));
+    await screen.findByRole("heading", { name: "Candidates of 2026-11-06" });
+  });
+
+  it("shows a day's summary once the API sends it, and filters the days with gaps", async () => {
+    const fake = api();
+    fake.sessions.mockResolvedValue({
+      ...SESSIONS,
+      sessions: [
+        {
+          session_date: "2026-11-10",
+          sources: ["condition"],
+          candidate_count: 4,
+          stage2_pass_count: null,
+          gap_count: 0,
+        },
+        {
+          session_date: "2026-11-09",
+          sources: ["condition", "checks"],
+          candidate_count: 9,
+          stage2_pass_count: 2,
+          gap_count: 1,
+        },
+        {
+          session_date: "2026-11-06",
+          sources: ["manual"],
+          candidate_count: 1,
+          stage2_pass_count: null,
+          gap_count: 0,
+        },
+      ],
+    } as unknown as ScreeningSessions);
+    render(
+      <CandidateDaysScreen
+        api={fake as unknown as ScreeningApi}
+        onPick={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    await screen.findByRole("heading", { name: "Candidates of 2026-11-10" });
+    expect(screen.getByRole("columnheader", { name: "Cands" })).toBeTruthy();
+    expect(screen.getByRole("columnheader", { name: "Stage 2" })).toBeTruthy();
+    expect(screen.getByTitle("Gaps in the record: 1")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "With gaps" }));
+    expect(screen.getByText("2 of 3 days")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^2026-11-06/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /^2026-11-09/ })).toBeTruthy();
+  });
+
+  it("moves through the days with the arrow keys", async () => {
+    const fake = api();
+    render(
+      <CandidateDaysScreen
+        api={fake as unknown as ScreeningApi}
+        onPick={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    await screen.findByRole("heading", { name: "Candidates of 2026-11-10" });
+    const todayRow = screen.getByRole("button", { name: /^2026-11-10/ });
+    expect(todayRow.tabIndex).toBe(0);
+    fireEvent.keyDown(todayRow, { key: "ArrowDown" });
+    await screen.findByRole("heading", { name: "Candidates of 2026-11-09" });
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: /^2026-11-09/ }),
+    );
+    expect(screen.getByText("Read only")).toBeTruthy();
+    fireEvent.keyDown(document.activeElement as Element, { key: "Home" });
+    await screen.findByRole("heading", { name: "Candidates of 2026-11-10" });
+  });
+
+  it("switches to a weekday calendar, where Enter opens the focused day", async () => {
+    const fake = api();
+    render(
+      <CandidateDaysScreen
+        api={fake as unknown as ScreeningApi}
+        onPick={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    await screen.findByRole("heading", { name: "Candidates of 2026-11-10" });
+    fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
+    expect(screen.getByRole("heading", { name: "Nov 2026" })).toBeTruthy();
+    // Weekdays only: November 2026 opens on Monday the 2nd, no weekend cells.
+    const calendar = screen.getByRole("group", {
+      name: "Sessions of the month (weekdays)",
+    });
+    expect(calendar.querySelector('[data-day="2026-11-07"]')).toBeNull();
+    expect(
+      screen
+        .getByRole("button", { name: /^2026-11-11/ })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+    const todayCell = screen.getByRole("button", { name: /^2026-11-10/ });
+    // Arrows only move the focus; the panel stays on today until a day is opened.
+    fireEvent.keyDown(todayCell, { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: /^2026-11-09/ }),
+    );
+    fireEvent.keyDown(document.activeElement as Element, { key: "ArrowLeft" });
+    const friday = screen.getByRole("button", {
+      name: /^2026-11-06 Fri · no record/,
+    });
+    expect(document.activeElement).toBe(friday);
+    expect(
+      screen.getByRole("heading", { name: "Candidates of 2026-11-10" }),
+    ).toBeTruthy();
+    fireEvent.click(friday);
     await screen.findByRole("heading", { name: "Candidates of 2026-11-06" });
   });
 });
