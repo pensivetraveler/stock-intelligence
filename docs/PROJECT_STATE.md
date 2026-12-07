@@ -3965,3 +3965,10 @@
 - **요청:** 사용자 12-04 "날짜별 후보는 날짜 목록에 대해 디자이닝이 더 필요해. 디자인 스튜디오에게 의뢰해서 작업 진행하도록 해". 디자인 스튜디오 시안 A·B·C 중 사용자 선택(12-06, 디자인 스튜디오 세션): "B와 C를 모두 선택하고, 달력과 목록 전환하면서 볼 수 있도록 버튼을 넣어줘. 요약형이 default야" → r2.
 - **변경:** 스튜디오 `branch.patch`(design-studio c39d524, 기준 0790f2c)를 origin/main 위에 적용하고 Prettier만 맞췄다. `CandidateDaysScreen.tsx`(요약 표 ↔ 달력, 날짜로 이동 접힘, 출처 세 칸, 거르기, 키보드 이동), `CandidateDaysScreen.test.tsx`(6개), `styles.css` `.cd-*`, `i18n.ts` `candidateDays.*`. 동작(오늘만 검사·지난 날 읽기 전용, 주말·미래 거절, 휴장일은 API 거절)은 그대로.
 - **안 한 것:** 날짜별 요약 값(`candidate_count`·`stage2_pass_count`·`gap_count`)의 API·계약 — 화면은 값이 없으면 그 칸을 숨긴다. 계산 비용(날마다 기록·뉴스 판정 읽기)을 재고 따로 정한다. 상주 API로 띄운 실제 앱 화면은 미확인.
+
+## 2026-12-07 날짜별 후보 요약 값 API (mondash 600)
+
+- **요청:** 디자인-siw-cand-1 r2 화면의 요약 칸. 사용자 "진행해"(12-07).
+- **변경:** `GET /v1/screening/sessions`의 `sessions[]`에 `candidate_count`·`stage2_pass_count`·`gap_count`(계약 `ScreeningSessions`, 선택 필드). `services/screening/session_dates.py` `day_summary`가 후보 목록과 같은 cutoff로 조건 기록·직접 추가·뉴스 판정을 읽는다. 빈틈은 2분(`GAP_SUMMARY_SECONDS`) 넘는 것만 센다 — 실제 기록 11-09~12-04에서 매일 보이는 첫 구독 전 1분 대기와 5~40초 재연결을 빼면 11-17(4.5시간·9시간)과 12-04(장후 77분)만 남는다. 기록을 못 읽은 날(사본 교체 중 `sqlite3.Error` 등)은 요약을 비운다. 화면 `DaySummary`는 생성 타입을 쓴다.
+- **비용:** 실제 data 폴더 17일에 하루 약 0.1초(합 1.4초, 이 Mac, 상주 API 밖에서 측정).
+- **시험:** `tests/screening/test_session_dates.py` 7개(요약 2개 추가), 계약 fixture valid 갱신·invalid 1개(음수) 추가.

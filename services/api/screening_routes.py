@@ -352,7 +352,7 @@ def register_screening_routes(
                 "latest_session_date": None if latest_date is None else latest_date.isoformat(),
                 "created_at_utc": utc_text(clock()),
                 "sessions": recorded_sessions(
-                    root, screening, CONDITION_NAME, calendar, latest_date, limit
+                    root, screening, CONDITION_NAME, calendar, latest_date, limit, now=clock()
                 ),
             }
         )

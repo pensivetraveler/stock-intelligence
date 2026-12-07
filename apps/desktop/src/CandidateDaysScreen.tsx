@@ -30,17 +30,15 @@ type Filter = "all" | "checks" | "gaps";
 const SOURCES: Source[] = ["condition", "manual", "checks"];
 
 /**
- * A day's summary, once the API adds it to each session (디자인-siw-cand-1 proposal).
- * Until then every value is missing and its column stays hidden.
+ * A day's summary from the API (디자인-siw-cand-1). A value is missing when the API could
+ * not read that day's record (or is an older API); its column then stays hidden.
  */
-interface DaySummary {
-  candidate_count?: number;
-  stage2_pass_count?: number | null;
-  gap_count?: number;
-}
+type DaySummary = Partial<
+  Pick<Session, "candidate_count" | "stage2_pass_count" | "gap_count">
+>;
 
 function summaryOf(item: Session | undefined): DaySummary {
-  return (item ?? {}) as unknown as DaySummary;
+  return item ?? {};
 }
 
 function errorText(reason: unknown): string {
