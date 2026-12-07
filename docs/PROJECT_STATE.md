@@ -3972,3 +3972,9 @@
 - **변경:** `GET /v1/screening/sessions`의 `sessions[]`에 `candidate_count`·`stage2_pass_count`·`gap_count`(계약 `ScreeningSessions`, 선택 필드). `services/screening/session_dates.py` `day_summary`가 후보 목록과 같은 cutoff로 조건 기록·직접 추가·뉴스 판정을 읽는다. 빈틈은 2분(`GAP_SUMMARY_SECONDS`) 넘는 것만 센다 — 실제 기록 11-09~12-04에서 매일 보이는 첫 구독 전 1분 대기와 5~40초 재연결을 빼면 11-17(4.5시간·9시간)과 12-04(장후 77분)만 남는다. 기록을 못 읽은 날(사본 교체 중 `sqlite3.Error` 등)은 요약을 비운다. 화면 `DaySummary`는 생성 타입을 쓴다.
 - **비용:** 실제 data 폴더 17일에 하루 약 0.1초(합 1.4초, 이 Mac, 상주 API 밖에서 측정).
 - **시험:** `tests/screening/test_session_dates.py` 7개(요약 2개 추가), 계약 fixture valid 갱신·invalid 1개(음수) 추가.
+
+## 2026-12-07 날짜별 후보 빈틈 수: 진행 중 사본 꼬리 제외 (mondash 600 후속)
+
+- **문제:** d954cf0 배포 뒤 오늘(12-07) `gap_count`가 1이었다. 미니PC 사본을 5분마다 받아 생기는 `not_pulled` 꼬리(13:34:54Z~13:39:39Z, 약 4.7분)가 2분 기준에 걸렸다. 장이 진행 중인 날은 늘 표시가 붙는다.
+- **변경:** 세션이 끝나기 전(`now < post_close`)에는 `not_pulled` 빈틈을 세지 않는다. 마감 뒤에도 사본을 다시 받지 못했으면 그 꼬리는 그대로 센다(이 Mac에 없는 기록).
+- **시험:** `tests/screening/test_session_dates.py` 8개(진행 중·마감 뒤 1개 추가).

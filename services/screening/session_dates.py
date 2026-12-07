@@ -14,7 +14,8 @@ way as `GET /v1/screening/candidates` at the same cutoff (`min(now, post_close)`
 - `stage2_pass_count`: candidates whose stage 2 verdict is `passed` (a candidate without a
   news check passes as unconfirmed, as in the panel); `null` when the day has no news check;
 - `gap_count`: record gaps longer than `GAP_SUMMARY_SECONDS`. The designed one-minute wait
-  before the first watch and reconnects of a few seconds are left out, so the mark means
+  before the first watch and reconnects of a few seconds are left out, and so is the
+  not-yet-pulled tail of a mini PC copy while the session still runs, so the mark means
   the record really missed part of the day.
 
 A day whose record cannot be read (a copy being replaced, say) carries no summary rather
@@ -188,10 +189,14 @@ def day_summary(
         for symbol in symbols
         if (verdicts.get(symbol) or stage2_verdict(None))["outcome"] == "passed"
     )
+    live = now < window.post_close_utc
     gaps = sum(
         1
         for gap in watched.coverage.gaps
         if (_parse(gap.to_utc) - _parse(gap.from_utc)).total_seconds() > GAP_SUMMARY_SECONDS
+        # While the session runs, the tail after a pulled copy's snapshot is only the next
+        # pull not being here yet (every few minutes), not a gap in the record.
+        and not (live and gap.reason == "not_pulled")
     )
     return {
         "candidate_count": len(symbols),
