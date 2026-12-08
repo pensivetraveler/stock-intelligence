@@ -109,6 +109,42 @@ GNOME 원격 데스크톱(RDP)의 두 기능을 포트를 나눠 함께 쓴다. 
 - Mac RDP 앱(mac-rdp)은 3389에 키체인 자격 증명으로 접속·로그인할 수 있고, AI 세션의 요청으로도 한다(ADR 0045 2026-12-07 개정). 이 앱의 미니PC 연결에서 AI가 할 수 있는 조작은 화면 보기와 SIW Agent 킬 스위치 켜기뿐이다. 8765 포트 포워딩은 막는다. 앱이 붙으면 이미 있는 원격 세션에 다시 붙는다. 세션을 끝내거나 로그아웃하지 않는다.
 - 이전 실패 시도에서 남은 빈 로그인 화면 세션(gdm, `c2` 같은 번호)은 해가 없고 재부팅 때 사라진다.
 
+## 2b. 킬 스위치 켜기 전용 SSH 키 (ADR 0066)
+
+mac-rdp 앱(과 그 앱의 AI 통로)이 미니PC의 SIW Agent 킬 스위치를 **켜기만** 할 수 있게 하는 전용 키다. 이 키로는 끄기, 셸, 포트 포워딩, 다른 명령이 모두 막힌다. 끄는 것은 사람이 SIW Agent 앱에서만 한다.
+
+1. 키쌍은 mac-rdp 쪽에서 ed25519로 만든다. 코멘트는 `siw-kill-on`이다. 개인키는 mac-rdp 앱만 갖고, 코딩 Agent·AI 세션은 보지 않는다. 미니PC에는 공개키만 넣는다.
+2. `~/.ssh/authorized_keys`에 한 줄을 넣는다. 데이터 폴더는 이 줄에 고정하고 클라이언트가 바꿀 수 없다.
+
+   ```text
+   command="/home/kwlee/stock-intelligence/scripts/siw-kill-on /home/kwlee/stock-intelligence/data",restrict ssh-ed25519 AAAA… siw-kill-on
+   ```
+
+   - 넣기 전에 백업한다: `cp -p ~/.ssh/authorized_keys ~/.ssh/authorized_keys.bak-<날짜>`.
+   - 저장소에 `.venv`가 있어야 한다(래퍼가 `.venv/bin/python`을 부른다).
+3. 앱이 보내는 명령은 `ssh -i <키> kwlee@192.168.0.113 paper`(또는 `live`)다. 응답은 JSON 한 줄이다.
+
+| 보낸 것 | 결과 | 종료 코드 |
+| --- | --- | --- |
+| `paper`(꺼져 있을 때) | `engaged` | 0 |
+| `paper`(이미 켜져 있을 때) | `already_on` | 0 |
+| `off`, 명령 없음(셸), 그 밖의 명령 | `refused` | 2 |
+| `-L` 포트 포워딩 | 서버가 채널 거부(`administratively prohibited`) | — |
+
+**점검 항목**(키를 넣거나 바꿀 때마다, 그리고 분기마다):
+
+- [ ] 그 줄에 `restrict`가 있다. 빠지면 이 키로 셸과 포워딩이 열린다.
+- [ ] `command="…/scripts/siw-kill-on <데이터 폴더>"`의 두 경로가 지금 저장소와 `SIW_DATA_DIR`(`.env`)와 같다.
+- [ ] 위 표대로 동작한다. 시험하면 모의 킬 스위치가 실제로 켜지므로, 시험한 뒤 사람이 SIW Agent 앱에서 끈다.
+- [ ] `grep -c siw-kill-on ~/.ssh/authorized_keys`가 1이다(예전 키가 남아 있지 않다).
+
+**확인 기록(2026-12-09):** 0a5358e로 갱신한 뒤 임시 시험 키를 같은 줄로 넣어 확인했다. 시험이 끝난 뒤 그 줄은 지웠다.
+- `paper`: `engaged` → `already_on`.
+- `off`, 셸, `id; ls`: `refused`(종료 2).
+- `-L 18765:127.0.0.1:8765`: 서버가 채널을 거부했다(`administratively prohibited`).
+- `live`는 실계좌 킬 스위치라 시험하지 않았다.
+- 모의 킬 스위치는 시험으로 켜진 상태다. 사람이 앱에서 끈다.
+
 ## 3. 개발 도구와 빌드
 
 CI의 `agent-linux` 작업(`.github/workflows/ci.yml`)과 같은 구성이다. 앱은 실행할 때 저장소가 필요하므로 이 기기에서 빌드한다.
