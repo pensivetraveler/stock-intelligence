@@ -259,6 +259,36 @@ describe("CandidateDaysScreen", () => {
     expect(screen.getByRole("button", { name: /^2026-11-09/ })).toBeTruthy();
   });
 
+  it("reads the day list again when the window comes back, keeping it if that fails", async () => {
+    const fake = api();
+    render(
+      <CandidateDaysScreen
+        api={fake as unknown as ScreeningApi}
+        onPick={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    await screen.findByRole("heading", { name: "Candidates of 2026-11-10" });
+    expect(screen.queryByRole("columnheader", { name: "Cands" })).toBeNull();
+    // A deploy adds the summaries while the panel stays open.
+    fake.sessions.mockResolvedValue({
+      ...SESSIONS,
+      sessions: SESSIONS.sessions.map((item) => ({
+        ...item,
+        candidate_count: 3,
+        stage2_pass_count: null,
+        gap_count: 0,
+      })),
+    } as unknown as ScreeningSessions);
+    fireEvent.focus(window);
+    await screen.findByRole("columnheader", { name: "Cands" });
+    expect(fake.sessions).toHaveBeenCalledTimes(2);
+    fake.sessions.mockRejectedValue(new Error("offline"));
+    fireEvent.focus(window);
+    await waitFor(() => expect(fake.sessions).toHaveBeenCalledTimes(3));
+    expect(screen.getByRole("columnheader", { name: "Cands" })).toBeTruthy();
+  });
+
   it("moves through the days with the arrow keys", async () => {
     const fake = api();
     render(
