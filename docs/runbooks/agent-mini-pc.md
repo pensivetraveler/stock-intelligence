@@ -122,14 +122,15 @@ mac-rdp 앱(과 그 앱의 AI 통로)이 미니PC의 SIW Agent 킬 스위치를 
 
    - 넣기 전에 백업한다: `cp -p ~/.ssh/authorized_keys ~/.ssh/authorized_keys.bak-<날짜>`.
    - 저장소에 `.venv`가 있어야 한다(래퍼가 `.venv/bin/python`을 부른다).
+
 3. 앱이 보내는 명령은 `ssh -i <키> kwlee@192.168.0.113 paper`(또는 `live`)다. 응답은 JSON 한 줄이다.
 
-| 보낸 것 | 결과 | 종료 코드 |
-| --- | --- | --- |
-| `paper`(꺼져 있을 때) | `engaged` | 0 |
-| `paper`(이미 켜져 있을 때) | `already_on` | 0 |
-| `off`, 명령 없음(셸), 그 밖의 명령 | `refused` | 2 |
-| `-L` 포트 포워딩 | 서버가 채널 거부(`administratively prohibited`) | — |
+| 보낸 것                            | 결과                                            | 종료 코드 |
+| ---------------------------------- | ----------------------------------------------- | --------- |
+| `paper`(꺼져 있을 때)              | `engaged`                                       | 0         |
+| `paper`(이미 켜져 있을 때)         | `already_on`                                    | 0         |
+| `off`, 명령 없음(셸), 그 밖의 명령 | `refused`                                       | 2         |
+| `-L` 포트 포워딩                   | 서버가 채널 거부(`administratively prohibited`) | —         |
 
 **점검 항목**(키를 넣거나 바꿀 때마다, 그리고 분기마다):
 
@@ -139,6 +140,7 @@ mac-rdp 앱(과 그 앱의 AI 통로)이 미니PC의 SIW Agent 킬 스위치를 
 - [ ] `grep -c siw-kill-on ~/.ssh/authorized_keys`가 1이다(예전 키가 남아 있지 않다).
 
 **확인 기록(2026-12-09):** 0a5358e로 갱신한 뒤 임시 시험 키를 같은 줄로 넣어 확인했다. 시험이 끝난 뒤 그 줄은 지웠다.
+
 - `paper`: `engaged` → `already_on`.
 - `off`, 셸, `id; ls`: `refused`(종료 2).
 - `-L 18765:127.0.0.1:8765`: 서버가 채널을 거부했다(`administratively prohibited`).
