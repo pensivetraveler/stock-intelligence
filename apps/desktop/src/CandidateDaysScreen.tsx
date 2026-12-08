@@ -28,6 +28,8 @@ type Filter = "all" | "checks" | "gaps";
 
 /** Fixed places, so an empty place says that record is missing (디자인-siw-cand-1). */
 const SOURCES: Source[] = ["condition", "manual", "checks"];
+/** How often an open panel reads the day list again (counts grow during a session). */
+const SESSIONS_REFRESH_MS = 5 * 60_000;
 
 /**
  * A day's summary from the API (디자인-siw-cand-1). A value is missing when the API could
@@ -148,15 +150,34 @@ export function CandidateDaysScreen({
     const read = api.sessions?.bind(api);
     if (!read) return;
     let current = true;
-    read()
-      .then((found) => {
-        if (!current) return;
-        setDays(found);
-        setChosen((day) => day ?? found.latest_session_date);
-      })
-      .catch((reason: unknown) => current && setLoadError(reason));
+    let loaded = false;
+    const load = () =>
+      read()
+        .then((found) => {
+          if (!current) return;
+          loaded = true;
+          setDays(found);
+          setLoadError(null);
+          setChosen((day) => day ?? found.latest_session_date);
+        })
+        .catch((reason: unknown) => {
+          // A failed re-read keeps the list already shown.
+          if (current && !loaded) setLoadError(reason);
+        });
+    void load();
+    // The panel can stay open across sessions and deploys: read the list again now and
+    // then, and when the window comes back, so today's row and the summaries follow.
+    const timer = setInterval(() => void load(), SESSIONS_REFRESH_MS);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    window.addEventListener("focus", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       current = false;
+      clearInterval(timer);
+      window.removeEventListener("focus", onVisible);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [api]);
 
