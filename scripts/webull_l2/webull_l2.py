@@ -110,6 +110,13 @@ class Box:
         return self.y + self.h / 2
 
 
+def clean_number_text(text: str) -> str:
+    """Drop a stray trailing '.', '-' or ',' Vision adds to a number ("0.1680." seen 2026-12-07)."""
+    if any(ch.isdigit() for ch in text):
+        return text.rstrip(".-,") or text
+    return text
+
+
 def boxes_of(ocr: dict[str, Any], min_confidence: float = 0.0) -> list[Box]:
     out = []
     for item in ocr.get("items", []):
@@ -125,7 +132,7 @@ def boxes_of(ocr: dict[str, Any], min_confidence: float = 0.0) -> list[Box]:
             start = text.index(part, int(offset))
             out.append(
                 Box(
-                    part,
+                    clean_number_text(part),
                     confidence,
                     float(item["x"]) + start * width,
                     float(item["y"]),
@@ -370,13 +377,119 @@ def load_template(path: str | None) -> dict[str, Any] | None:
     return None if path is None else dict(json.loads(Path(path).read_text()))
 
 
+STRIP_HEIGHT = 520  # pixels; about 13 rows of the Webull panel on a Retina screen
+STRIP_OVERLAP = 60  # a row cut by one strip's edge is read whole by the next
+
+
+def strips(
+    crop: str, height: int = STRIP_HEIGHT, overlap: int = STRIP_OVERLAP
+) -> list[tuple[int, int, int, int, int, int]]:
+    """Cut a tall crop into overlapping horizontal strips.
+
+    Vision drops whole columns when one tall, mostly dark panel is read at once (seen on
+    2026-12-07: the bid column of a thin book vanished). Strips of ~13 rows read reliably.
+    Each strip is (x, top, w, h, keep_from, keep_to): boxes whose centre falls in
+    [keep_from, keep_to) (crop coordinates) belong to that strip, so overlaps are not doubled.
+    """
+    x, y, w, h = (int(float(part)) for part in crop.split(","))
+    out = []
+    start = 0
+    while start < h:
+        end = min(h, start + height)
+        top = max(0, start - overlap // 2)
+        bottom = min(h, end + overlap // 2)
+        out.append((x, y + top, w, bottom - top, start - top, end - top))
+        start = end
+    return out
+
+
+def ocr_many(binary: Path, image: Path, crops: Sequence[str]) -> list[dict[str, Any]]:
+    """Read many crops of one screenshot in one helper call (the PNG is decoded once)."""
+    return list(run_json([str(binary), "ocr-many", str(image), *crops])["results"])
+
+
+def strip_crops(crop: str) -> list[str]:
+    return [f"{x},{top},{w},{h}" for x, top, w, h, _, _ in strips(crop)]
+
+
+def merge_strips(crop: str, parts: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """Join strip results; item coordinates become relative to the whole crop."""
+    _, crop_y, width, height = (int(float(part)) for part in crop.split(","))
+    items: list[dict[str, Any]] = []
+    for (_, top, _, _, keep_from, keep_to), part in zip(strips(crop), parts, strict=True):
+        for item in part.get("items", []):
+            centre = float(item["y"]) + float(item["h"]) / 2
+            if keep_from <= centre < keep_to:
+                items.append({**item, "y": float(item["y"]) + top - crop_y})
+    return {"width": width, "height": height, "items": items}
+
+
+def ocr_crop(binary: Path, image: Path, crop: str | None) -> dict[str, Any]:
+    """OCR the crop in strips; item coordinates stay relative to the whole crop."""
+    if not crop:
+        return dict(run_json([str(binary), "ocr", str(image)]))
+    return merge_strips(crop, ocr_many(binary, image, strip_crops(crop)))
+
+
 def read_frame(
     binary: Path, image: Path, crop: str | None, template: dict[str, Any] | None
 ) -> tuple[dict[str, Any], int, dict[str, Any]]:
     started = time.monotonic()
-    ocr = dict(run_json([str(binary), "ocr", str(image), *([crop] if crop else [])]))
+    ocr = ocr_crop(binary, image, crop)
     elapsed = int((time.monotonic() - started) * 1000)
     return ocr, elapsed, parse(ocr, template)
+
+
+TICKER = re.compile(r"^[A-Z][A-Z.]{0,5}$")
+
+
+class StaleFrame(TrialError):
+    """The screenshot is identical to the previous one."""
+
+
+def load_layout(path: str | None) -> dict[str, Any] | None:
+    return None if path is None else dict(json.loads(Path(path).read_text()))
+
+
+def panel_symbol(ocr: dict[str, Any]) -> str | None:
+    """The ticker in a panel header such as "Q INV 0.1307 -0.1443 ..." (Q is the search icon)."""
+    for box in sorted(boxes_of(ocr, 0.3), key=lambda b: b.x):
+        if box.text != "Q" and TICKER.match(box.text):
+            return box.text
+    return None
+
+
+def layout_panels(layout: dict[str, Any]) -> list[dict[str, str]]:
+    """Header and table crops (x,y,w,h) of each panel in a layout file."""
+    header, table = layout["header"], layout["table"]
+    return [
+        {
+            "header": f"{p['x']},{header['y']},{p['w']},{header['h']}",
+            "table": f"{p['x']},{table['y']},{p['w']},{table['h']}",
+        }
+        for p in layout["panels"]
+    ]
+
+
+def read_panels(
+    binary: Path, image: Path, panels: Sequence[dict[str, str]], template: dict[str, Any] | None
+) -> list[tuple[str | None, dict[str, Any], int, dict[str, Any]]]:
+    """All panels of one screenshot in one helper call: header + table strips per panel."""
+    crops: list[str] = []
+    for panel in panels:
+        crops += [panel["header"], *strip_crops(panel["table"])]
+    started = time.monotonic()
+    results = ocr_many(binary, image, crops)
+    ocr_ms = int((time.monotonic() - started) * 1000)
+    out = []
+    at = 0
+    for panel in panels:
+        count = len(strips(panel["table"]))
+        header, parts = results[at], results[at + 1 : at + 1 + count]
+        at += 1 + count
+        ocr = merge_strips(panel["table"], parts)
+        out.append((panel_symbol(header), ocr, ocr_ms, parse(ocr, template)))
+    return out
 
 
 def capture_once(
@@ -386,28 +499,56 @@ def capture_once(
     window_id: int,
     template: dict[str, Any] | None,
     now: Callable[[], datetime],
-) -> dict[str, Any]:
+    layout: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """One screenshot; one stored row per panel (one panel without a layout)."""
     captured_at = now()
     stamp = captured_at.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     image = Path(args.data_dir) / "images" / captured_at.astimezone(NEW_YORK).date().isoformat()
-    image = image / f"{args.symbol.upper()}-{stamp}.png"
+    label = "PANELS" if layout else str(args.symbol).upper()
+    image = image / f"{label}-{stamp}.png"
     capture_window(window_id, image)
-    ocr, ocr_ms, parsed = read_frame(binary, image, args.crop, template)
-    kept: Path | None = image
-    if not args.keep_images:
-        image.unlink()
-        kept = None
-    row_id = store(
-        connection,
-        captured_at=captured_at,
-        symbol=args.symbol,
-        window_id=window_id,
-        image=kept,
-        ocr=ocr,
-        ocr_ms=ocr_ms,
-        parsed=parsed,
-    )
-    return {"id": row_id, "ocr_ms": ocr_ms, **parsed}
+    digest = hashlib.sha256(image.read_bytes()).hexdigest()
+    if digest == getattr(args, "last_digest", None):
+        # macOS returns the last drawn picture when the window is hidden or the screen is
+        # locked; storing it again would look like an unchanged book.
+        image.unlink(missing_ok=True)
+        raise StaleFrame("the window did not redraw since the last frame (hidden or locked?)")
+    args.last_digest = digest
+    # frame_id: 같은 캡처에서 나온 모든 패널 행을 묶는 식별자
+    frame_id = f"{stamp[:15]}_{digest[:8]}"
+    results: list[dict[str, Any]] = []
+    try:
+        if layout:
+            reads = read_panels(binary, image, layout_panels(layout), template)
+        else:
+            ocr, ocr_ms, parsed = read_frame(binary, image, args.crop, template)
+            reads = [(str(args.symbol), ocr, ocr_ms, parsed)]
+        for index, (symbol, ocr, ocr_ms, parsed) in enumerate(reads):
+            row_id = store(
+                connection,
+                captured_at=captured_at,
+                symbol=symbol or f"PANEL{index + 1}",
+                window_id=window_id,
+                image=image if args.keep_images else None,
+                ocr=ocr,
+                ocr_ms=ocr_ms,
+                parsed=parsed,
+                note=f"panel {index + 1}" if layout else None,
+            )
+            results.append(
+                {
+                    "frame_id": frame_id,
+                    "id": row_id,
+                    "symbol": (symbol or f"PANEL{index + 1}").upper(),
+                    "ocr_ms": ocr_ms,
+                }
+                | parsed
+            )
+    finally:
+        if not args.keep_images:
+            image.unlink(missing_ok=True)
+    return results
 
 
 def command_windows(args: argparse.Namespace) -> int:
@@ -439,10 +580,17 @@ def command_once(
     check_trial_day(now(), layout_check=True)
     binary = vision_binary(Path(args.data_dir))
     connection = open_store(Path(args.data_dir))
-    result = capture_once(
-        args, binary, connection, _window_id(args, binary), load_template(args.template), now
+    layout = load_layout(args.layout)
+    results = capture_once(
+        args,
+        binary,
+        connection,
+        _window_id(args, binary),
+        load_template(args.template),
+        now,
+        layout,
     )
-    print(json.dumps(result, indent=2))
+    print(json.dumps(results if layout else results[0], indent=2))
     return 0
 
 
@@ -457,9 +605,11 @@ def command_run(
     binary = vision_binary(Path(args.data_dir))
     connection = open_store(Path(args.data_dir))
     template = load_template(args.template)
+    layout = load_layout(args.layout)
     window_id = _window_id(args, binary)
+    what = f"{len(layout['panels'])} panels" if layout else str(args.symbol).upper()
     print(
-        f"capturing {args.symbol.upper()} from window {window_id} every {args.interval}s until "
+        f"capturing {what} from window {window_id} every {args.interval}s until "
         f"{close_utc.astimezone(NEW_YORK):%H:%M} ET (Ctrl-C stops)",
         flush=True,
     )
@@ -472,13 +622,16 @@ def command_run(
             time.sleep(min(30.0, (open_utc - current).total_seconds()))
             continue
         try:
-            result = capture_once(args, binary, connection, window_id, template, now)
+            results = capture_once(args, binary, connection, window_id, template, now, layout)
             frames += 1
             if frames % 30 == 1:
+                seconds = (now() - current).total_seconds()
+                summary = " ".join(
+                    f"{r['symbol']}:{len(r['bids'])}/{len(r['asks'])}" for r in results
+                )
                 print(
-                    f"{current.astimezone(NEW_YORK):%H:%M:%S} #{result['id']} {result['status']} "
-                    f"bids={len(result['bids'])} asks={len(result['asks'])} "
-                    f"ocr={result['ocr_ms']}ms",
+                    f"{current.astimezone(NEW_YORK):%H:%M:%S} #{results[0]['id']} "
+                    f"{summary} frame={seconds:.1f}s",
                     flush=True,
                 )
         except TrialError as exc:
@@ -542,7 +695,12 @@ def main(argv: Iterable[str] | None = None) -> int:
 
     for name, func in (("once", command_once), ("run", command_run)):
         each = sub.add_parser(name)
-        each.add_argument("--symbol", required=True, help="the ticker shown in the panel")
+        each.add_argument("--symbol", help="the ticker shown in the panel (without --layout)")
+        each.add_argument(
+            "--layout",
+            help="panels JSON (header/table rows and each panel's x,w); symbols are read from "
+            "each panel header, one screenshot per frame",
+        )
         each.add_argument("--window-id", type=int)
         each.add_argument("--title", help="part of the Webull window title")
         each.add_argument("--crop", help="x,y,w,h in screenshot pixels (the Level 2 panel only)")
@@ -561,6 +719,8 @@ def main(argv: Iterable[str] | None = None) -> int:
     sub.add_parser("purge-images").set_defaults(func=command_purge)
 
     args = parser.parse_args(list(argv) if argv is not None else None)
+    if args.command in ("once", "run") and not (args.symbol or args.layout):
+        parser.error("once/run need --symbol (one panel) or --layout (several panels)")
     try:
         return int(args.func(args))
     except TrialError as exc:

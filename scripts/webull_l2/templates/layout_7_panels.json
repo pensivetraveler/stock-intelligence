@@ -1,0 +1,14 @@
+{
+  "_layout": "Webull Desktop window 3008x1692 points (6016x3384 Retina pixels) with seven 'Order Book (L2)' panels side by side, seen 2026-12-07. Pixels of the window screenshot. header = the symbol line; table = the rows below the depth chart.",
+  "header": { "y": 150, "h": 40 },
+  "table": { "y": 480, "h": 2080 },
+  "panels": [
+    { "x": 102, "w": 690 },
+    { "x": 793, "w": 690 },
+    { "x": 1489, "w": 690 },
+    { "x": 2181, "w": 690 },
+    { "x": 2876, "w": 690 },
+    { "x": 3568, "w": 690 },
+    { "x": 4264, "w": 690 }
+  ]
+}

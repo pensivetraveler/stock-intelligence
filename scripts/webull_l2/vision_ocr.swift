@@ -48,12 +48,23 @@ func listWindows(owner: String?) {
     emit(out)
 }
 
-func recognize(path: String, crop: CGRect?) {
+func loadImage(_ path: String) -> CGImage {
     guard let image = NSImage(contentsOfFile: path),
-          var cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+          let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
     else { fail("cannot read image \(path)") }
+    return cgImage
+}
+
+func parseCrop(_ text: String) -> CGRect {
+    let parts = text.split(separator: ",").compactMap { Double($0) }
+    guard parts.count == 4 else { fail("crop must be x,y,w,h in pixels") }
+    return CGRect(x: parts[0], y: parts[1], width: parts[2], height: parts[3])
+}
+
+func read(_ source: CGImage, crop: CGRect?) -> [String: Any] {
+    var cgImage = source
     if let crop {
-        guard let cropped = cgImage.cropping(to: crop) else { fail("crop is outside the image") }
+        guard let cropped = source.cropping(to: crop) else { fail("crop is outside the image") }
         cgImage = cropped
     }
     let width = Double(cgImage.width)
@@ -80,23 +91,35 @@ func recognize(path: String, crop: CGRect?) {
             "h": box.height * height,
         ])
     }
-    emit(["width": width, "height": height, "items": items])
+    return ["width": width, "height": height, "items": items]
+}
+
+/// Decode the screenshot once and read many crops of it in parallel (one frame = ~30 crops).
+func readMany(path: String, crops: [CGRect]) {
+    let source = loadImage(path)
+    var results = [[String: Any]](repeating: [:], count: crops.count)
+    let lock = NSLock()
+    DispatchQueue.concurrentPerform(iterations: crops.count) { index in
+        let result = read(source, crop: crops[index])
+        lock.lock()
+        results[index] = result
+        lock.unlock()
+    }
+    emit(["results": results])
 }
 
 let args = CommandLine.arguments
-guard args.count >= 2 else { fail("usage: vision_ocr windows [owner] | ocr <image> [x,y,w,h]") }
+let usage = "usage: vision_ocr windows [owner] | ocr <image> [x,y,w,h] | ocr-many <image> <x,y,w,h>..."
+guard args.count >= 2 else { fail(usage) }
 switch args[1] {
 case "windows":
     listWindows(owner: args.count >= 3 ? args[2] : nil)
 case "ocr":
     guard args.count >= 3 else { fail("usage: vision_ocr ocr <image> [x,y,w,h]") }
-    var crop: CGRect?
-    if args.count >= 4 {
-        let parts = args[3].split(separator: ",").compactMap { Double($0) }
-        guard parts.count == 4 else { fail("crop must be x,y,w,h in pixels") }
-        crop = CGRect(x: parts[0], y: parts[1], width: parts[2], height: parts[3])
-    }
-    recognize(path: args[2], crop: crop)
+    emit(read(loadImage(args[2]), crop: args.count >= 4 ? parseCrop(args[3]) : nil))
+case "ocr-many":
+    guard args.count >= 4 else { fail(usage) }
+    readMany(path: args[2], crops: args[3...].map(parseCrop))
 default:
     fail("unknown command \(args[1])")
 }
