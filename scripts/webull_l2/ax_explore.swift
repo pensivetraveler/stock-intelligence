@@ -32,7 +32,7 @@ while !args.isEmpty {
 // MARK: - 접근성 API 허가 확인
 
 let trusted = AXIsProcessTrustedWithOptions(
-    [kAXTrustedCheckOptionPrompt: true] as CFDictionary
+    [kAXTrustedCheckOptionPrompt.takeRetainedValue() as String: true] as CFDictionary
 )
 if !trusted {
     fputs("손쉬운 사용 권한이 없습니다. 시스템 설정 > 개인정보 보호 및 보안 > 손쉬운 사용에서 이 터미널 앱을 허용하세요.\n", stderr)
