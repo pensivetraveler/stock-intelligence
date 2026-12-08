@@ -1,0 +1,15 @@
+#!/bin/sh
+# Forced command for the restricted "kill switch on" SSH key (ADR 0066). In authorized_keys:
+#   command="/path/to/repo/scripts/siw-kill-on /path/to/SIW_DATA_DIR",restrict ssh-ed25519 AAAA… siw-kill-on
+# The data dir comes from authorized_keys (set by the host's owner), never from the client.
+# The client's word (`paper` or `live`) arrives as SSH_ORIGINAL_COMMAND.
+set -eu
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+if [ "$#" -ne 1 ]; then
+  echo '{"result":"failed","account":null,"error":"forced command needs the data dir"}'
+  exit 1
+fi
+SIW_DATA_DIR="$1"
+export SIW_DATA_DIR
+cd "$repo"
+exec "$repo/.venv/bin/python" -m services.control.remote_halt

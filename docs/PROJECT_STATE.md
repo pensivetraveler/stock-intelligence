@@ -3984,3 +3984,10 @@
 - **문제:** 12-08 앱 화면 확인에서 요약 칸이 보이지 않았다. API는 값을 주고 있었다(12-07 68/68/0). 화면이 날짜 목록을 열 때 한 번만 읽어서, API 배포 전에 연 패널이 옛 목록(오늘 12-07, 요약 없음)을 계속 보였다.
 - **변경:** 열린 패널은 5분마다, 그리고 창이 다시 보이거나 포커스를 받을 때 `GET /v1/screening/sessions`를 다시 읽는다. 다시 읽기가 실패하면 보이던 목록을 그대로 둔다. 고른 날짜는 바꾸지 않는다.
 - **시험:** `apps/desktop/src/CandidateDaysScreen.test.tsx` 7개(포커스 뒤 요약 칸 등장·실패 시 목록 유지 1개 추가).
+
+## 2026-12-08 원격 킬 스위치 켜기 전용 명령(ADR 0066, 요청 #mac-rdp-2, 대시보드 625)
+
+- **사용자 결정:** "켜기 전용 만듦"(12-08).
+- **한 일:** `services/control/remote_halt.py`와 `scripts/siw-kill-on`을 만들었다. 제한된 SSH 키의 강제 명령으로, `paper`·`live` 한 단어만 받아 그 킬 스위치를 켠다. 끄기는 없다. 결과는 engaged·already_on·refused·failed이고, 켠 기록은 `control_events`에 `ssh-forced from <IP>`로 남는다.
+- **시험:** `tests/control/test_remote_halt.py` 13개(두 계좌 켜기와 기록, 다시 켜기, 다른 단어 거부, 끌 수 없음, 원장 없음, 모듈 실행 JSON과 종료 코드).
+- **남은 것:** 미니PC 키 등록과 `authorized_keys` 설정(SIW 운영 인프라), mac-rdp 앱 연결. 실제 SSH 경로로는 아직 시험하지 않았다.
