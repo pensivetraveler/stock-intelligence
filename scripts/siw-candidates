@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Read-only 오늘의 후보 by date for other local tools such as Codex (ADR 0067):
+#   scripts/siw-candidates days [--limit N]
+#   scripts/siw-candidates day [--date YYYY-MM-DD] [--as-of ISO] [--full]
+# Asks the resident SIW API (SIW_API_URL, default http://127.0.0.1:8765) with GET only and
+# prints one JSON document. Exit codes: 0 answered, 2 usage or no US session that day,
+# 5 the API could not be read.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
+exec python3 -W ignore -m services.screening.candidates_cli "$@"
