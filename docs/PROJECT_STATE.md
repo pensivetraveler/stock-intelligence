@@ -3991,3 +3991,10 @@
 - **한 일:** `services/control/remote_halt.py`와 `scripts/siw-kill-on`을 만들었다. 제한된 SSH 키의 강제 명령으로, `paper`·`live` 한 단어만 받아 그 킬 스위치를 켠다. 끄기는 없다. 결과는 engaged·already_on·refused·failed이고, 켠 기록은 `control_events`에 `ssh-forced from <IP>`로 남는다.
 - **시험:** `tests/control/test_remote_halt.py` 13개(두 계좌 켜기와 기록, 다시 켜기, 다른 단어 거부, 끌 수 없음, 원장 없음, 모듈 실행 JSON과 종료 코드).
 - **남은 것:** 미니PC 키 등록과 `authorized_keys` 설정(SIW 운영 인프라), mac-rdp 앱 연결. 실제 SSH 경로로는 아직 시험하지 않았다.
+
+## 2026-12-09 Codex용 날짜별 후보 명령 — `scripts/siw-candidates` (ADR 0067)
+
+- **요청:** 사용자 "오늘의 후보를 codex가 날짜별로 가져올 수 있도록 하게 하고 싶어. cli handoff를 만들어줄래"(12-09).
+- **한 일:** `services/screening/candidates_cli.py`와 `scripts/siw-candidates`. `days [--limit N]`은 기록 있는 날과 요약 수, `day [--date D] [--as-of T]`는 그날 후보 압축 행, `--full`은 API 문서 전체를 JSON 하나로 낸다. 상주 API에 GET만 보내고 표준 라이브러리만 쓴다. 종료 0 답함·2 사용법/세션 없는 날·5 API 못 읽음.
+- **핸드오프:** `docs/runbooks/codex-candidates.md`(지킬 것·명령·출력 필드·종료 코드·예). AGENTS.md 문서 목록에 한 줄.
+- **시험:** `tests/screening/test_candidates_cli.py` 6개. 상주 API(f85b6b5)로 `days --limit 3`(12-08 53/53/0), `day --date 2026-12-04`(71/71), `day --date 2026-12-06`(종료 2) 실확인.
