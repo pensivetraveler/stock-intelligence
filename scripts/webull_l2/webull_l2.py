@@ -469,7 +469,10 @@ def layout_panels(layout: dict[str, Any]) -> list[dict[str, str]]:
     return [
         {
             "header": f"{p['x']},{p.get('header_y', header['y'])},{p['w']},{header['h']}",
-            "table": f"{p['x']},{p.get('table_y', table['y'])},{p['w']},{p.get('table_h', table['h'])}",
+            "table": (
+                f"{p['x']},{p.get('table_y', table['y'])},"
+                f"{p['w']},{p.get('table_h', table['h'])}"
+            ),
         }
         for p in layout["panels"]
     ]
