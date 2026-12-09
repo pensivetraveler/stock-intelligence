@@ -61,7 +61,7 @@ FIELDS = (
     "ask_size",
     "ask_orders",
 )
-PRICE = re.compile(r"^\$?\d{1,6}\.\d{2,4}$")
+PRICE = re.compile(r"^\$?\d{1,3}(,\d{3})?\d{0,3}\.\d{2,4}$")
 SIZE = re.compile(r"^\d{1,3}(,\d{3})*(\.\d+)?[KkMm]?$|^\d+(\.\d+)?[KkMm]?$")
 MPID = re.compile(r"^[A-Z]{2,5}$")
 SCHEMA = """
@@ -440,7 +440,7 @@ def read_frame(
     return ocr, elapsed, parse(ocr, template)
 
 
-TICKER = re.compile(r"^[A-Z][A-Z.]{0,5}$")
+TICKER = re.compile(r"^[A-Z][A-Z.\-]{0,5}$")
 
 
 class StaleFrame(TrialError):
@@ -460,12 +460,16 @@ def panel_symbol(ocr: dict[str, Any]) -> str | None:
 
 
 def layout_panels(layout: dict[str, Any]) -> list[dict[str, str]]:
-    """Header and table crops (x,y,w,h) of each panel in a layout file."""
+    """Header and table crops (x,y,w,h) of each panel in a layout file.
+
+    Each panel may override the global header/table y with per-panel keys:
+    ``header_y``, ``table_y``, ``table_h`` — useful for multi-row layouts.
+    """
     header, table = layout["header"], layout["table"]
     return [
         {
-            "header": f"{p['x']},{header['y']},{p['w']},{header['h']}",
-            "table": f"{p['x']},{table['y']},{p['w']},{table['h']}",
+            "header": f"{p['x']},{p.get('header_y', header['y'])},{p['w']},{header['h']}",
+            "table": f"{p['x']},{p.get('table_y', table['y'])},{p['w']},{p.get('table_h', table['h'])}",
         }
         for p in layout["panels"]
     ]
