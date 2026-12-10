@@ -16,6 +16,7 @@ Codex 및 코딩 Agent는 먼저 이 파일과 작업에 관련된 문서를 실
 - `docs/PHASE_0_IMPLEMENTATION_SPEC.md`: 완료한 Phase 0의 범위와 수락 기준(재구현 지시가 아님)
 - `docs/DATA_PROVIDER_EVALUATION_v1.5.md`: 공급업체 조사(실제 계정 권한·API 성공 증거가 아님)
 - `docs/decisions/`: 구조 결정(ADR). 현재 저장소의 코드는 실제 구현 증거의 최우선 소스다.
+- `docs/runbooks/codex-candidates.md`: 날짜별 오늘의 후보를 읽는 읽기 전용 명령 `scripts/siw-candidates`(ADR 0067)
 
 문서가 누락되었으면 읽었다고 가정하거나 내용을 지어내지 말고 누락을 보고한다. 프로젝트 범위가 충돌하면 현재 사용자의 명시적 지시 → 검증된 코드/테스트/런타임 사실 → 최신 확정 요구사항 순으로 차이를 드러내고, 데이터 안전성과 관련된 충돌은 임의 해결하지 않는다.
 
