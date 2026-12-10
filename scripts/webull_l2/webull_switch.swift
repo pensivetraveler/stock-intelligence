@@ -203,7 +203,7 @@ func findSearchField(
     func search(_ el: AXUIElement, depth: Int) -> AXUIElement? {
         guard depth <= maxDepth else { return nil }
         let role = (axAttr(el, kAXRoleAttribute) as? String) ?? ""
-        if role == kAXTextFieldRole || role == kAXSearchFieldRole || role == "AXComboBox" {
+        if role == kAXTextFieldRole || role == "AXSearchField" || role == "AXComboBox" {
             let f = axFrame(el)
             // 헤더 띠 Y 범위 안에 있는지 확인
             if headerBand.intersects(f) { return el }
