@@ -11,6 +11,7 @@
 #
 # 옵션:
 #   --window-id  N      Webull 창 ID (windows 명령으로 확인)
+#   --layout     PATH   레이아웃 JSON (기본: layout_16_panels.json)
 #   --no-switch         webull_switch 단계를 건너뜀 (종목을 직접 설정한 경우)
 #   --interval   N      캡처 간격(초), 기본 60
 #   --keep-images       캡처 이미지를 삭제하지 않음
@@ -28,7 +29,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
-LAYOUT="$SCRIPT_DIR/templates/layout_7_panels.json"
+LAYOUT="$SCRIPT_DIR/templates/layout_16_panels.json"
 TEMPLATE="$SCRIPT_DIR/templates/order_book_l2.json"
 SWITCH_BIN="$SCRIPT_DIR/webull_switch"
 PYTHON="$REPO_ROOT/.venv/bin/python"
@@ -45,6 +46,7 @@ API_URL="http://localhost:8765"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --window-id)   WINDOW_ID="$2"; shift 2 ;;
+    --layout)      LAYOUT="$2"; shift 2 ;;
     --no-switch)   NO_SWITCH=1; shift ;;
     --interval)    INTERVAL="$2"; shift 2 ;;
     --keep-images) KEEP_IMAGES=1; shift ;;
