@@ -301,9 +301,9 @@ func readHeaderSymbol(
 
     // vision_ocr ocr <img> x,y,w,h
     let ocrBin = "\(binDir)/vision_ocr"
-    // 헤더 crop: 픽셀 좌표는 Retina @2x 이므로 ×2
-    let cx = panelX * 2, cy = headerY * 2
-    let cw = panelW * 2, ch = headerH * 2
+    // layout JSON의 x, w, header_y, header_h는 Retina px 단위 — 추가 ×2 불필요
+    let cx = panelX, cy = headerY
+    let cw = panelW, ch = headerH
     let crop = "\(cx),\(cy),\(cw),\(ch)"
 
     let ocrProc = Process()
