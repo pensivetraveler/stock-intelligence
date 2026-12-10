@@ -115,6 +115,7 @@ let allowedInputChars = CharacterSet.uppercaseLetters.union(CharacterSet(charact
 struct PanelLayout: Decodable {
     let x: Int
     let w: Int
+    let header_y: Int?   // row 2 오버라이드 (없으면 전역 header.y 사용)
 }
 struct HeaderLayout: Decodable {
     let y: Int
@@ -150,19 +151,25 @@ func findWebullWindow(windowId: CGWindowID?) -> (pid: pid_t, frame: CGRect)? {
 
     let pid = app.processIdentifier
 
-    // CGWindowList로 창 프레임 얻기
-    guard let list = CGWindowListCopyWindowInfo(
-        [.optionOnScreenOnly], kCGNullWindowID
-    ) as? [[String: Any]] else { return nil }
+    // window-id 지정 시 optionIncludingWindow로 직접 쿼리 (최소화·비활성 창도 포함)
+    // 미지정 시 optionOnScreenOnly로 화면에 보이는 창 전체 조회
+    let queryOpt: CGWindowListOption
+    let queryId: CGWindowID
+    if let wid = windowId {
+        queryOpt = [.optionIncludingWindow]
+        queryId  = wid
+    } else {
+        queryOpt = [.optionOnScreenOnly]
+        queryId  = kCGNullWindowID
+    }
+
+    guard let list = CGWindowListCopyWindowInfo(queryOpt, queryId) as? [[String: Any]] else {
+        return nil
+    }
 
     for info in list {
         guard let ownerPid = info[kCGWindowOwnerPID as String] as? Int32,
               ownerPid == pid else { continue }
-
-        if let wid = windowId {
-            guard let actualId = info[kCGWindowNumber as String] as? Int,
-                  CGWindowID(actualId) == wid else { continue }
-        }
 
         if let boundsDict = info[kCGWindowBounds as String] as? [String: Any],
            let rect = CGRect(dictionaryRepresentation: boundsDict as CFDictionary) {
@@ -337,6 +344,8 @@ func main() throws {
     let panelIdx = args.panel - 1
     let panel = layout.panels[panelIdx]
     let header = layout.header
+    // row 2 패널은 header_y 오버라이드 사용 (없으면 전역 header.y)
+    let panelHeaderY = panel.header_y ?? header.y
 
     // Webull 창 찾기
     guard let (pid, winFrame) = findWebullWindow(windowId: args.windowId) else {
@@ -347,13 +356,13 @@ func main() throws {
     // 헤더 클릭 위치 계산 (창 상대 → 화면 절대 좌표, 포인트 단위)
     // layout JSON의 좌표는 창 내부 픽셀 (@2x). 포인트로 변환: ÷2
     let headerCenterX = winFrame.minX + CGFloat(panel.x + panel.w / 2) / 2.0
-    let headerCenterY = winFrame.minY + CGFloat(header.y + header.h / 2) / 2.0
+    let headerCenterY = winFrame.minY + CGFloat(panelHeaderY + header.h / 2) / 2.0
     let clickPoint    = CGPoint(x: headerCenterX, y: headerCenterY)
 
     // 안전 검사: 클릭 위치가 창 안에 있는지
     let headerBand = CGRect(
         x: winFrame.minX + CGFloat(panel.x) / 2.0,
-        y: winFrame.minY + CGFloat(header.y) / 2.0,
+        y: winFrame.minY + CGFloat(panelHeaderY) / 2.0,
         width:  CGFloat(panel.w) / 2.0,
         height: CGFloat(header.h) / 2.0
     )
@@ -474,7 +483,7 @@ func main() throws {
         windowId: actualWindowId,
         panelX: panel.x,
         panelW: panel.w,
-        headerY: header.y,
+        headerY: panelHeaderY,
         headerH: header.h,
         binDir: binDir
     )
