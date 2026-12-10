@@ -95,8 +95,8 @@ func parseArgs() throws -> Args {
 
 // MARK: - 심볼 검증
 
-// 허용: 1–6자 영문 대문자와 마침표 (예: AAPL, BRK.A)
-let symbolPattern = try! NSRegularExpression(pattern: "^[A-Z][A-Z.]{0,5}$")
+// 허용: 1–6자 영문 대문자, 마침표, 하이픈 (예: AAPL, BRK.A, BRK-B)
+let symbolPattern = try! NSRegularExpression(pattern: "^[A-Z][A-Z.\\-]{0,5}$")
 
 func validateSymbol(_ s: String) throws -> String {
     let upper = s.uppercased()
@@ -107,8 +107,8 @@ func validateSymbol(_ s: String) throws -> String {
     return upper
 }
 
-// 입력 가능한 키 집합 (영문 대문자, 마침표, Backspace, Return)
-let allowedInputChars = CharacterSet.uppercaseLetters.union(CharacterSet(charactersIn: ".\r\u{7f}"))
+// 입력 가능한 키 집합 (영문 대문자, 마침표, 하이픈, Backspace, Return)
+let allowedInputChars = CharacterSet.uppercaseLetters.union(CharacterSet(charactersIn: ".-\r\u{7f}"))
 
 // MARK: - 레이아웃 JSON
 
