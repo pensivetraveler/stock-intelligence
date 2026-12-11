@@ -301,9 +301,9 @@ func readHeaderSymbol(
 
     // vision_ocr ocr <img> x,y,w,h
     let ocrBin = "\(binDir)/vision_ocr"
-    // 헤더 crop: 픽셀 좌표는 Retina @2x 이므로 ×2
-    let cx = panelX * 2, cy = headerY * 2
-    let cw = panelW * 2, ch = headerH * 2
+    // layout JSON의 x, w, header_y, header_h는 Retina px 단위 — 추가 ×2 불필요
+    let cx = panelX, cy = headerY
+    let cw = panelW, ch = headerH
     let crop = "\(cx),\(cy),\(cw),\(ch)"
 
     let ocrProc = Process()
@@ -386,50 +386,33 @@ func main() throws {
         exit(1)
     }
 
-    // 1단계: 접근성 API로 검색 필드 시도
-    var usedAX = false
+    // 좌표 클릭 → 타이핑 방식만 사용
+    // AX 직접 값 쓰기(AXUIElementSetAttributeValue)는 Webull 검색 트리거 안 됨
     let axApp = AXUIElementCreateApplication(pid)
-    if let field = findSearchField(in: axApp, headerBand: headerBand) {
-        // AX 필드에 직접 값 쓰기 (클릭 없이)
-        let setResult = AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, symbol as CFTypeRef)
-        if setResult == .success {
-            fputs("[AX] 검색 필드에 직접 값 설정: \(symbol)\n", stderr)
-            usedAX = true
-            // Enter로 검색 확정
-            Thread.sleep(forTimeInterval: 0.1)
-            syntheticKey(0x24, log: "Return (AX 확정)")
-        } else {
-            fputs("[AX] 직접 쓰기 실패 (\(setResult.rawValue)) — 클릭 모드로 전환\n", stderr)
-        }
-    } else {
-        fputs("[AX] 검색 필드 미발견 — 좌표 클릭 모드\n", stderr)
-    }
+    fputs("[AX] 좌표 클릭 모드\n", stderr)
 
-    // 2단계: AX 실패 시 좌표 기반 입력
-    if !usedAX {
-        // Webull 창을 앞으로
-        AXUIElementSetAttributeValue(axApp, kAXFrontmostAttribute as CFString, true as CFTypeRef)
-        Thread.sleep(forTimeInterval: 0.15)
+    // Webull 창을 앞으로
+    AXUIElementSetAttributeValue(axApp, kAXFrontmostAttribute as CFString, true as CFTypeRef)
+    Thread.sleep(forTimeInterval: 0.3)
 
-        // 헤더 클릭 (검색 필드 활성화)
-        syntheticClick(at: clickPoint)
-        Thread.sleep(forTimeInterval: 0.25)
+    // 헤더 클릭 (검색 필드 활성화)
+    syntheticClick(at: clickPoint)
+    Thread.sleep(forTimeInterval: 0.4)
 
-        // 기존 텍스트 모두 선택 후 삭제 (Cmd+A, Backspace)
-        syntheticKey(0x00, flags: .maskCommand, log: "Cmd+A")
-        Thread.sleep(forTimeInterval: 0.08)
-        syntheticKey(0x33, log: "Backspace")
-        Thread.sleep(forTimeInterval: 0.08)
+    // 기존 텍스트 모두 선택 후 삭제 (Cmd+A, Backspace)
+    syntheticKey(0x00, flags: .maskCommand, log: "Cmd+A")
+    Thread.sleep(forTimeInterval: 0.08)
+    syntheticKey(0x33, log: "Backspace")
+    Thread.sleep(forTimeInterval: 0.08)
 
-        // 종목 입력
-        syntheticType(symbol)
-        Thread.sleep(forTimeInterval: 0.15)
+    // 종목 입력
+    syntheticType(symbol)
+    Thread.sleep(forTimeInterval: 0.2)
 
-        // Enter로 검색 확정
-        syntheticKey(0x24, log: "Return")
-    }
+    // Enter로 검색 확정
+    syntheticKey(0x24, log: "Return")
 
-    Thread.sleep(forTimeInterval: 0.6)   // 패널 갱신 대기
+    Thread.sleep(forTimeInterval: 1.2)   // 패널 갱신 대기 (드롭다운 닫힘 + 로드)
 
     // 3단계: OCR로 종목 확인
     if args.skipVerify {
