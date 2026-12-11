@@ -85,7 +85,7 @@
 
 ## Amendment 2026-12-07 — Mac RDP 앱의 저장 자격 증명 로그인
 
-- **계기:** 사용자가 Mac용 RDP 클라이언트(mac-rdp, `~/Programming/Projects-AI/mac-rdp`)를 만들게 했고, 그 앱에 이 Mac의 AI 세션이 원격 화면을 보는 "AI 통로"를 넣기로 했다.
+- **계기:** 사용자가 Mac용 RDP 클라이언트(mac-rdp, `~/Programming/Projects-AI/mac-rdp`. 2026-12-11에 이름이 Harbor로 바뀌었다: `~/Programming/Projects-AI/harbor`, GitHub `pensivetraveler/harbor`, harbor `docs/design.md` D14)를 만들게 했고, 그 앱에 이 Mac의 AI 세션이 원격 화면을 보는 "AI 통로"를 넣기로 했다.
 - **사용자 결정(2026-12-07, mac-rdp 세션):** "사람이 직접 안하더라도 접속이 되게끔 해줘." 같은 날 SIW 운영 인프라 세션에서 이 ADR과 런북 0절을 개정하는 것을 "개정해"로 확정했다.
 - **결정:** mac-rdp 앱은 AI 세션이 요청해도 미니PC 3389 원격 로그인을 할 수 있다. 원격 로그인 계정과 Ubuntu 계정 자격 증명은 Mac 키체인에 둔 것을 앱이 직접 채운다.
 - **바뀌는 것:** 재부팅이나 정전 뒤 "사람이 비밀번호를 넣을 때까지 실행기가 멈춘다"는 성질이 사라진다. 앱이 로그인하면 키링이 열리고, 실행기와 수집기 사용자 서비스가 사람 없이 다시 뜬다.
