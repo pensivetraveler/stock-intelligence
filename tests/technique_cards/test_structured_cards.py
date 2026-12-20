@@ -360,3 +360,19 @@ def test_framework_merge_and_eval_set(tmp_path: Any) -> None:
     full = json.loads((tmp_path / "evalset.json").read_text())
     assert full["responseSchema"]["name"] == "technique_card_framework"
     assert "selection" in full["cases"][0]["prompt"]
+
+
+def test_v3_answers_score_selection_as_entry_and_slot_items_in_statements() -> None:
+    v3 = _framework_card()
+    answer = copy.deepcopy(ANSWER)
+    answer["conditions"][0]["field"] = "selection"  # the card says entry: still a match
+    answer["conditions"].append(
+        {"field": "regime", "text": "tools disagree -> wait", "match": "text",
+         "terms": [["disagree"], ["wait"]]}
+    )  # fmt: skip
+    result = score_structured(v3, answer, TRANSCRIPT)
+    assert result.conditions == 4 and result.conditions_matched == 4, result.missed
+    v3["regime"] = []
+    v3["conditions"] = v3["conditions"][:2]  # the skip condition gone too
+    result = score_structured(v3, answer, TRANSCRIPT)
+    assert "regime: tools disagree -> wait" in result.missed

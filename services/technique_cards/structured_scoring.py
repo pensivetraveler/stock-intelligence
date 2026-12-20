@@ -18,6 +18,11 @@ Made up (v3): a condition with no passing citation (condition or value citations
 number in a slot without a passing `value_citation` for that number whose window says it, or an
 indicator name not said around its citations. Misplaced, split and ambiguity recall are as in
 v2. Pass marks are unchanged.
+
+Answers for card schema v3 (ADR 0068 §7, 2026-12-20) may label an item with `selection`, scored
+as entry like the card's, or with a statement slot (`ranking`, `reentry` ...): such an item
+matches when its term groups hit a statement of that slot, or a condition (a rule a backtest can
+test may stay a condition). It counts in the field rate like any condition.
 """
 
 from __future__ import annotations
@@ -200,6 +205,17 @@ def score_structured(
     if result.schema_errors or not isinstance(card, dict):
         result.missed = [item["text"] for item in answer["conditions"]]
         return result
+    # v3 answers (ADR 0068 §7): selection is scored as entry; items of a statement slot are
+    # matched after the conditions, against that slot or any condition.
+    slot_items = [c for c in answer["conditions"] if c.get("field") in FRAMEWORK_STATEMENT_FIELDS]
+    answer = {
+        **answer,
+        "conditions": [
+            {**c, "field": "entry"} if c.get("field") == "selection" else c
+            for c in answer["conditions"]
+            if c.get("field") not in FRAMEWORK_STATEMENT_FIELDS
+        ],
+    }
     # A v3 card is scored as v2 (selection counts as entry); every statement's citations are
     # still checked below.
     raw = card
@@ -266,6 +282,15 @@ def score_structured(
             result.ambiguities_found += 1
         else:
             result.missed.append(f"ambiguity: {item['text']}")
+
+    for item in slot_items:
+        slot = str(item["field"])
+        statements = [str(s.get("text", "")) for s in raw.get(slot, [])]
+        conditions = [str(c.get("text", "")) for c in predicted]
+        if any(_hits(item, text) for text in statements + conditions):
+            result.conditions_matched += 1
+        else:
+            result.missed.append(f"{slot}: {item['text']}")
 
     every: list[dict[str, Any]] = []
     for condition in predicted:
