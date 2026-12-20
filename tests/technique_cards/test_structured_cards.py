@@ -376,3 +376,12 @@ def test_v3_answers_score_selection_as_entry_and_slot_items_in_statements() -> N
     v3["conditions"] = v3["conditions"][:2]  # the skip condition gone too
     result = score_structured(v3, answer, TRANSCRIPT)
     assert "regime: tools disagree -> wait" in result.missed
+
+
+def test_framework_prompt_v5_asks_for_every_taught_method() -> None:
+    from services.technique_cards.prompt import FRAMEWORK_PROMPT_VERSION, structured_prompt
+
+    text = structured_prompt("d", "t", "[00:01] hi", schema=3)
+    assert FRAMEWORK_PROMPT_VERSION == 5
+    assert "more than one method" in text and "inexpressible" in text
+    assert "more than one method" not in structured_prompt("d", "t", "[00:01] hi")  # v3 unchanged
