@@ -4022,3 +4022,13 @@
   - 엄격 호출 확인과 v3 평가 세트 실행(게이트웨이 요청).
   - 기존 카드 6장 재추출(사용자 결정).
   - 상주 앱 재배포 전에는 화면에 반영되지 않는다.
+
+## 2026-12-20 카드 v3 평가 1차와 v3 정답 카드 (ADR 0068 §8)
+
+- **요청:** 게이트웨이 회신 `[회신 #SIW-lib-18]`, 사용자 "v3 정답 만들고 재채점"(12-20).
+- **한 일:**
+  - 확인 세트 v3 정답(`data/technique_eval/confirm/answers_framework`, `manifest_framework.json`, `set_framework_gold/answers.json` sha256 `8f5d0cf7…`): 61개 중 9개 칸 변경.
+  - 채점: 문장 칸 정답 항목은 그 칸의 문장이나 조건에서 찾는다. 정답의 `selection`은 entry로 본다.
+- **결과(필드, v3 정답):** sonnet 0.836(v2 확인 0.738), argon 0.721(v2 없음), luna 0.377(v2 0.770). 기본값은 v2 유지.
+- **시험:** `tests/technique_cards/test_structured_cards.py` 통과(새 시험 1개).
+- **남은 것:** argon v2 기준값(게이트웨이), luna 퇴보 원인, 출력 상한 여유, 앱 직접 Anthropic 경로 1건.
