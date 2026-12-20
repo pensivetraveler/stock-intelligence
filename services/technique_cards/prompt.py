@@ -83,9 +83,10 @@ Source:
 
 
 # --- v4: the strategy framework's slots (card schema v3, ADR 0068, 2026-12-20) ------------
-# Not evaluated yet: the gateway runs the v3 eval set before v4 becomes the default.
+# v4 evaluated 2026-12-20 (ADR 0068 §8-9). v5 (2026-12-21) adds the several-methods line after
+# luna kept only the final method of ZZ63; not evaluated yet.
 
-FRAMEWORK_PROMPT_VERSION = 4
+FRAMEWORK_PROMPT_VERSION = 5
 
 FRAMEWORK_INSTRUCTIONS = """Write the technique card for the source below as JSON matching the \
 schema. Each selection / entry / exit / stop-loss rule is one item of `conditions`, written in \
@@ -95,6 +96,10 @@ Rules:
 - Only rules the source states as part of this technique. Comparisons with other versions, \
 backtest variations, parameter sweeps and anecdotes are not rules. If you infer something the \
 source does not say, mark it basis "claude_inference".
+- When the source teaches more than one method or setup step by step, write the rules of each, \
+naming the method at the start of text ("A: ...", "W-bottom: ..."), even when the source later \
+tests, criticises or replaces it. Put the source's verdict on a method (it broke even, the \
+author prefers another) in inexpressible.
 - Rules stated as "no / never / only" are rules too: long only, no profit target, no stop, \
 skip a signal, do not trade when ... — write them as conditions (comparator "none" or "other" \
 when they have no comparison).
