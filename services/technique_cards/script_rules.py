@@ -207,7 +207,7 @@ def _place(condition: dict[str, Any], assumptions: list[dict[str, Any]]) -> dict
             raise NotScriptable("the percent is blank")
         rule = {"op": OPS[comparator], "left": {"indicator": "roc", "params": {"length": 1},
                 "output": "value"}, "right": {"value": str(right["value"])}}  # fmt: skip
-        group = "entry" if field == "entry" else "exit"
+        group = "entry" if field in ("entry", "selection") else "exit"
         return {"kind": group, "rule": _normal_condition(rule)}
     if right.get("kind") in ("percent", "range_multiple", "atr_multiple", "bars"):
         raise NotScriptable(f"a '{right['kind']}' comparison is a distance, not a rule operand")
@@ -220,7 +220,7 @@ def _place(condition: dict[str, Any], assumptions: list[dict[str, Any]]) -> dict
                 "right": _operand(right, assumptions)}  # fmt: skip
     else:
         raise NotScriptable(f"the comparison '{comparator}' has no rule form")
-    group = "entry" if field == "entry" else "exit"
+    group = "entry" if field in ("entry", "selection") else "exit"
     return {"kind": group, "rule": _normal_condition(rule)}
 
 

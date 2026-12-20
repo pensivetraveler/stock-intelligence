@@ -5,6 +5,7 @@
     python -m services.technique_cards.evalset score --report <report.json> --answers <answers.json>
         [--rules 1|2|3] [--without-post-hoc]
     python -m services.technique_cards.evalset real --structured ...   (card schema v2, rules 3)
+    python -m services.technique_cards.evalset real --framework ...    (card schema v3, rules 3)
 
 `synthetic` writes `evalset.json` (data public), `smoke.json` (one case, for the strict-schema
 HTTP 400 check) and `answers.json`. `real` does the same for source transcripts and hand-checked
@@ -29,6 +30,7 @@ from services.technique_cards.citations import (
     parse_transcript,
 )
 from services.technique_cards.prompt import (
+    FRAMEWORK_PROMPT_VERSION,
     PROMPT_VERSION,
     STRUCTURED_PROMPT_VERSION,
     STRUCTURED_SYSTEM,
@@ -174,7 +176,7 @@ def synthetic(out_dir: Path) -> list[dict[str, Any]]:
     return items
 
 
-def _structured_cases(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _structured_cases(items: list[dict[str, Any]], schema: int = 2) -> list[dict[str, Any]]:
     cases = []
     for item in items:
         parts = split_parts(parse_transcript(item["transcript"]))
@@ -193,6 +195,7 @@ def _structured_cases(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
                             format_time(part[-1].seconds),
                             format_time(parts[-1][-1].seconds),
                         ),
+                        schema=schema,
                     ),
                     "checks": [
                         {"type": "json"},
@@ -204,11 +207,17 @@ def _structured_cases(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def write_structured(
-    out_dir: Path, name: str, data: str, items: list[dict[str, Any]], note: str
+    out_dir: Path,
+    name: str,
+    data: str,
+    items: list[dict[str, Any]],
+    note: str,
+    schema: int = 2,
 ) -> None:
-    """Eval set for structured cards (card schema v2, prompt v3, rules v3)."""
+    """Eval set for structured cards (card schema v2, prompt v3, rules v3), or with `schema` 3
+    the framework's slots (prompt v4, ADR 0068), scored by the same rules against v2 answers."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    cases = _structured_cases(items)
+    cases = _structured_cases(items, schema)
 
     def eval_file(set_name: str, chosen: list[dict[str, Any]], set_note: str) -> dict[str, Any]:
         return {
@@ -217,7 +226,7 @@ def write_structured(
             "note": set_note,
             "system": STRUCTURED_SYSTEM,
             "maxTokens": STRUCTURED_MAX_TOKENS,
-            "responseSchema": structured_response_schema(),
+            "responseSchema": structured_response_schema(schema),
             "cases": chosen,
         }
 
@@ -235,7 +244,9 @@ def write_structured(
         (out_dir / file).write_text(json.dumps(content, ensure_ascii=False, indent=2) + "\n")
 
 
-def real(manifest: Path, out_dir: Path, structured: bool = False) -> list[dict[str, Any]]:
+def real(
+    manifest: Path, out_dir: Path, structured: bool = False, framework: bool = False
+) -> list[dict[str, Any]]:
     """Manifest: [{source_id, title, transcript_path, answer_path}], paths relative to it."""
     base = manifest.parent
     items = []
@@ -252,6 +263,14 @@ def real(manifest: Path, out_dir: Path, structured: bool = False) -> list[dict[s
                 "answer": answer,
             }
         )
+    if framework:
+        note = (
+            "SIW 기법 카드 프레임워크 칸(ADR 0068) 실제 자료 — 제3자 저작물, 재배포 금지. "
+            f"프롬프트 v{FRAMEWORK_PROMPT_VERSION}, 카드 스키마 v3, 정답은 v2(selection은 entry로 "
+            "채점), 30분 넘으면 구간 분할."
+        )
+        write_structured(out_dir, "siw-technique-cards-framework", "private", items, note, 3)
+        return items
     if structured:
         note = (
             "SIW 구조화 기법 카드(ADR 0056) 실제 자료 — 제3자 저작물, 재배포 금지. "
@@ -368,6 +387,11 @@ def main(argv: list[str] | None = None) -> int:
     rl.add_argument(
         "--structured", action="store_true", help="card schema v2, prompt v3, split long sources"
     )
+    rl.add_argument(
+        "--framework",
+        action="store_true",
+        help="card schema v3 (ADR 0068 slots), prompt v4, split long sources",
+    )
     sc = sub.add_parser("score")
     sc.add_argument("--report", type=Path, required=True)
     sc.add_argument("--answers", type=Path, nargs="+", required=True)
@@ -382,7 +406,7 @@ def main(argv: list[str] | None = None) -> int:
         items = synthetic(args.out_dir)
         print(f"{len(items)} synthetic cases -> {args.out_dir}")
     elif args.command == "real":
-        items = real(args.manifest, args.out_dir, args.structured)
+        items = real(args.manifest, args.out_dir, args.structured, args.framework)
         print(f"{len(items)} real cases -> {args.out_dir}")
     else:
         answers: dict[str, Any] = {}

@@ -94,9 +94,16 @@ function card(overrides: Partial<TechniqueCard> = {}): TechniqueCard {
       source_id: "demo",
       title: "Demo lesson",
       conditions: [entry, rsi],
+      regime: [],
+      sizing: [],
+      scaling: [],
+      holding: [],
+      execution: [],
+      reentry: [],
+      ranking: [],
       timeframe: [],
-      universe: [],
-      position: [],
+      market: [],
+      data_needs: [],
       inexpressible: [],
       ambiguities: [
         {
@@ -124,13 +131,13 @@ function card(overrides: Partial<TechniqueCard> = {}): TechniqueCard {
         time: "00:10",
         text: "a fifty period moving average",
         conditions: [0],
-        universe: [],
+        market: [],
       },
       {
         time: "01:10",
         text: "The stop sits two ATR below",
         conditions: [],
-        universe: [],
+        market: [],
       },
     ],
     ...overrides,
@@ -505,6 +512,82 @@ describe("technique cards", () => {
     await waitFor(() =>
       expect(api.start).toHaveBeenCalledWith(ITEM, "openai/gpt-6-astra"),
     );
+  });
+
+  it("extracts with the framework slots only when ticked", async () => {
+    const api = fakeApi();
+    vi.mocked(api.preview).mockImplementation(
+      async (_item, model, schemaVersion) => ({
+        ...preview,
+        model: model ?? "google/gemini-4-argon",
+        schema_version: schemaVersion ?? 2,
+      }),
+    );
+    render(<TechniqueCardsScreen api={api} onClose={() => undefined} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Demo lesson" }));
+    fireEvent.click(await screen.findByLabelText(/strategy framework slots/));
+    await waitFor(() =>
+      expect(api.preview).toHaveBeenLastCalledWith(
+        ITEM,
+        "google/gemini-4-argon",
+        3,
+      ),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Extract card (costs money)" }),
+    );
+    await waitFor(() =>
+      expect(api.start).toHaveBeenCalledWith(
+        ITEM,
+        "google/gemini-4-argon",
+        undefined,
+        3,
+      ),
+    );
+  });
+
+  it("says which framework slots a v2 card never had", async () => {
+    const api = fakeApi();
+    render(
+      <TechniqueCardsScreen api={api} onClose={() => undefined} pollMs={5} />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Demo lesson" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Extract card (costs money)" }),
+    );
+    const optional = await screen.findByRole("region", {
+      name: "Optional slots",
+    });
+    expect(optional.textContent).toContain("Not classified (v2 card)");
+    expect(optional.textContent).toContain("Not in the source"); // sizing: v2 had it
+  });
+
+  it("shows a v3 card's slots and the slot of a vague point", async () => {
+    const api = fakeApi();
+    const v3 = card({ versions: { schema: 3, prompt: 4 } });
+    v3.card.regime = [
+      {
+        text: "Only above the index 20-day line",
+        basis: "source",
+        citations: [],
+      },
+    ];
+    v3.card.ambiguities[0].field = "selection";
+    vi.mocked(api.card).mockResolvedValue(v3);
+    render(
+      <TechniqueCardsScreen api={api} onClose={() => undefined} pollMs={5} />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Demo lesson" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Extract card (costs money)" }),
+    );
+    expect(
+      await screen.findByText("Only above the index 20-day line"),
+    ).toBeTruthy();
+    expect(screen.queryByText("Not classified (v2 card)")).toBeNull();
+    expect(
+      screen.getByText(/\[Selection\] How much is a surge\?/),
+    ).toBeTruthy();
   });
 
   it("changes the default model among Fable, Argon and Astra", async () => {

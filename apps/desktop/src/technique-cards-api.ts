@@ -32,6 +32,8 @@ export interface TechniquePreview {
   verification_status: string;
   data_grade: string;
   recheck_outcome: string;
+  /** Card schema of the extraction: 2, or 3 with the framework's slots (ADR 0068). */
+  schema_version?: number;
 }
 
 export interface TechniqueJob {
@@ -55,7 +57,7 @@ export interface Citation {
 }
 
 export interface CardCondition {
-  field: "entry" | "exit" | "stop_loss";
+  field: "selection" | "entry" | "exit" | "stop_loss";
   side: string;
   text: string;
   basis: string;
@@ -74,6 +76,8 @@ export interface Statement {
 }
 
 export interface Ambiguity {
+  /** The slot it belongs to, or "card" (v2 cards are read as "card"). */
+  field?: string;
   text: string;
   question: string;
   citations: Citation[];
@@ -83,12 +87,40 @@ export interface StructuredCard {
   source_id: string;
   title: string;
   conditions: CardCondition[];
+  regime: Statement[];
+  sizing: Statement[];
+  scaling: Statement[];
+  holding: Statement[];
+  execution: Statement[];
+  reentry: Statement[];
+  ranking: Statement[];
   timeframe: Statement[];
-  universe: Statement[];
-  position: Statement[];
+  market: Statement[];
+  data_needs: Statement[];
   inexpressible: Statement[];
   ambiguities: Ambiguity[];
 }
+
+/** The framework's statement slots in screen order (ADR 0068 §1): optional slots, then the
+ * premises. */
+export const OPTIONAL_SLOTS = [
+  "regime",
+  "sizing",
+  "scaling",
+  "holding",
+  "execution",
+  "reentry",
+  "ranking",
+  "timeframe",
+] as const;
+export const PREMISE_SLOTS = ["market", "data_needs"] as const;
+/** Slots a v2 card already had (read as market and sizing); the others were never asked. */
+export const V2_SLOTS: readonly string[] = [
+  "timeframe",
+  "market",
+  "sizing",
+  "inexpressible",
+];
 
 export interface Flag {
   code: "unbacked" | "no_criterion" | "not_computable" | "inference";
@@ -145,7 +177,7 @@ export interface TimelineRow {
   time: string;
   text: string;
   conditions: number[];
-  universe: number[];
+  market: number[];
 }
 
 export interface TechniqueCard extends CardSummary {
@@ -163,11 +195,13 @@ export interface TechniqueCard extends CardSummary {
   };
   verification_status: string;
   timeline: TimelineRow[] | null;
+  /** schema 2 or 3 (ADR 0068); missing on old test rows. */
+  versions?: { schema?: number; prompt?: number };
 }
 
 /** A condition the user adds, e.g. when an answer makes a rule the source left out. */
 export interface AddedCondition {
-  field: "entry" | "exit";
+  field: "selection" | "entry" | "exit";
   text: string;
 }
 
@@ -282,12 +316,18 @@ export type ExtractChoice =
 export interface TechniqueCardsApi {
   sources(refresh?: boolean): Promise<TechniqueSource[]>;
   /** `model`: the assigned sonnet when left out, or another choosable model. */
-  preview(itemRef: string, model?: string): Promise<TechniquePreview>;
+  /** `schemaVersion` 3 asks for the framework's slots (ADR 0068, not yet evaluated). */
+  preview(
+    itemRef: string,
+    model?: string,
+    schemaVersion?: number,
+  ): Promise<TechniquePreview>;
   /** With a card already for the source, `choice` says new version of `cardId` or new card. */
   start(
     itemRef: string,
     model?: string,
     choice?: ExtractChoice,
+    schemaVersion?: number,
   ): Promise<TechniqueJob>;
   job(jobId: string): Promise<TechniqueJob>;
   cards(): Promise<CardSummary[]>;
@@ -342,14 +382,20 @@ export function createTechniqueCardsApi(
           "technique_sources",
         )
       ).sources,
-    preview: (itemRef, model) =>
+    preview: (itemRef, model, schemaVersion) =>
       callForKind<TechniquePreview>(
         target,
         "/v1/technique-sources/preview",
         "technique_source_preview",
-        { body: { item_ref: itemRef, ...(model ? { model } : {}) } },
+        {
+          body: {
+            item_ref: itemRef,
+            ...(model ? { model } : {}),
+            ...(schemaVersion ? { schema_version: schemaVersion } : {}),
+          },
+        },
       ),
-    start: (itemRef, model, choice) =>
+    start: (itemRef, model, choice, schemaVersion) =>
       callForKind<TechniqueJob>(
         target,
         "/v1/technique-cards",
@@ -358,6 +404,7 @@ export function createTechniqueCardsApi(
           body: {
             item_ref: itemRef,
             ...(model ? { model } : {}),
+            ...(schemaVersion ? { schema_version: schemaVersion } : {}),
             ...(choice?.mode === "new_version"
               ? { mode: "new_version", card_id: choice.cardId }
               : choice

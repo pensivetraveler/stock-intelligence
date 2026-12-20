@@ -1382,3 +1382,81 @@ def test_a_saved_edit_can_be_sent_back_unchanged(
         json={"version": 2, "conditions": stored, "ambiguities": {"0": "2배"}},
     )
     assert again.status_code == 200, again.json()
+
+
+# --- card schema v3: the strategy framework's slots (ADR 0068) ----------------------------
+
+
+def test_extraction_with_framework_slots_is_chosen_per_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from services.technique_cards.structured_schema import FRAMEWORK_STATEMENT_FIELDS, to_framework
+
+    client, service = _app(tmp_path)
+    asked: list[int] = []
+    v3 = to_framework(_card())
+    v3["conditions"][0]["field"] = "selection"
+    v3["regime"] = [{"text": "Only above the index's 20-day line", "basis": "source",
+                     "citations": []}]  # fmt: skip
+
+    def fake_extract(source_id, title, lines, keys, schema=2, **_):  # type: ignore[no-untyped-def]
+        asked.append(schema)
+        return extract.Extraction(card=v3 if schema == 3 else _card(), attempts=[])
+
+    monkeypatch.setattr("services.technique_cards.service.extract_card", fake_extract)
+    preview = client.post(
+        "/v1/technique-sources/preview", json={"item_ref": ITEM, "schema_version": 3}
+    ).json()
+    assert preview["schema_version"] == 3
+    assert "selection" in extract.prompts_for("d", "t", LINES, 3)[0]
+    bad = client.post("/v1/technique-cards", json={"item_ref": ITEM, "schema_version": 4})
+    assert bad.status_code == 422
+    jobs = [
+        client.post("/v1/technique-cards", json={"item_ref": ITEM}).json()["job_id"],
+        client.post(
+            "/v1/technique-cards",
+            json={"item_ref": ITEM, "schema_version": 3, "mode": "new_card"},
+        ).json()["job_id"],
+    ]
+    ids = [client.get(f"/v1/technique-cards/jobs/{j}").json()["card_id"] for j in jobs]
+    assert asked == [2, 3]  # v2 stays the default until the gateway has evaluated v3
+    old, new = (client.get(f"/v1/technique-cards/{i}").json() for i in ids)
+    assert old["versions"]["schema"] == 2 and old["versions"]["prompt"] == 3
+    assert new["versions"]["schema"] == 3 and new["versions"]["prompt"] == 4
+    for row in (old, new):  # every reader sees the framework's slots
+        assert all(name in row["card"] for name in FRAMEWORK_STATEMENT_FIELDS)
+        assert "universe" not in row["card"] and "market" in row["timeline"][0]
+    assert new["card"]["regime"][0]["text"].startswith("Only above")
+    saved = client.post(
+        f"/v1/technique-cards/{ids[1]}/resolutions",
+        json={"version": 1, "added": [{"field": "selection", "text": "거래대금 50억 이상"}]},
+    )
+    assert saved.status_code == 200, saved.json()
+
+
+def test_a_selection_condition_becomes_an_entry_rule() -> None:
+    from services.technique_cards import script_rules
+
+    condition = _condition(
+        field="selection", text="Close above the 20-day high", comparator="above",
+        right=_op("price", "highest_high", period=20),
+    )  # fmt: skip
+    place = script_rules.convert(condition, "")
+    assert place["place"]["kind"] == "entry", place
+
+
+def test_a_new_version_archives_the_v2_card_as_it_was_written(tmp_path: Path) -> None:
+    store = CardStore(tmp_path / "c.sqlite3", lambda: datetime(2026, 12, 20, tzinfo=timezone.utc))
+    fields = {
+        "item_ref": ITEM, "title": "Demo", "url": "u", "card": _card(),
+        "checks": check_card(_card(), LINES), "usage": {}, "attempts": [],
+        "versions": {"schema": 2}, "context_ref": "c", "revision_ref": "r",
+        "transcript_sha256": "s", "verification_status": "unverified",
+        "recheck_outcome": "conditional", "members": [],
+    }  # fmt: skip
+    card_id = store.add(fields)
+    assert "sizing" in store.get(card_id)["card"]
+    assert "position" in store.get(card_id, raw=True)["card"]
+    store.replace(card_id, fields | {"versions": {"schema": 3}})
+    archived = store.extractions(card_id)[0]
+    assert "universe" in archived["card"] and archived["versions"] == {"schema": 2}

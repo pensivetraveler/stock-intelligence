@@ -42,7 +42,12 @@ from services.technique_cards.scoring import (
     _without_post_hoc,
     matches,
 )
-from services.technique_cards.structured_schema import validate_structured
+from services.technique_cards.structured_schema import (
+    FRAMEWORK_STATEMENT_FIELDS,
+    is_framework,
+    to_v2,
+    validate_structured,
+)
 
 SCORING_RULES_VERSION_STRUCTURED = 3
 CONDITION_FIELDS = ("entry", "exit", "stop_loss")
@@ -195,6 +200,10 @@ def score_structured(
     if result.schema_errors or not isinstance(card, dict):
         result.missed = [item["text"] for item in answer["conditions"]]
         return result
+    # A v3 card is scored as v2 (selection counts as entry); every statement's citations are
+    # still checked below.
+    raw = card
+    card = to_v2(card)
     predicted: list[dict[str, Any]] = list(card.get("conditions", []))
 
     def texts(field: str) -> list[str]:
@@ -263,8 +272,13 @@ def score_structured(
         every += list(condition.get("citations") or []) + list(
             condition.get("value_citations") or []
         )
-    for name in ("timeframe", "universe", "position", "inexpressible", "ambiguities"):
-        for statement in card.get(name, []):
+    statement_names = (
+        (*FRAMEWORK_STATEMENT_FIELDS, "ambiguities")
+        if is_framework(raw)
+        else ("timeframe", "universe", "position", "inexpressible", "ambiguities")
+    )
+    for name in statement_names:
+        for statement in raw.get(name, []):
             every += list(statement.get("citations") or [])
     checks = [
         check_citation(lines, str(c.get("locator", "")), str(c.get("quote", "")), WINDOW_SECONDS)
@@ -309,7 +323,12 @@ def merge_parts(parts: list[object], source_id: str) -> object:
     if any(not isinstance(p, dict) for p in parts):
         return None
     merged: dict[str, Any] = {"source_id": source_id, "title": ""}
-    for name in ("conditions", "timeframe", "universe", "position", "inexpressible", "ambiguities"):
+    names = (
+        ("conditions", *FRAMEWORK_STATEMENT_FIELDS, "ambiguities")
+        if any(is_framework(p) for p in parts)
+        else ("conditions", "timeframe", "universe", "position", "inexpressible", "ambiguities")
+    )
+    for name in names:
         seen: set[tuple[str, str]] = set()  # keys of earlier slices only
         merged[name] = []
         for part in parts:
@@ -331,6 +350,7 @@ def merge_parts(parts: list[object], source_id: str) -> object:
         if len(values) > 1:
             merged["ambiguities"].append(
                 {
+                    **({"field": str(group[0].get("field"))} if "market" in merged else {}),
                     "text": "구간마다 다른 값으로 말함: "
                     + " / ".join(c.get("text", "") for c in group),
                     "question": "어느 값을 쓸까요?",

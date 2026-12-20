@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from services.technique_cards.extract import DEFAULT_CHOICES, INITIAL_DEFAULT
+from services.technique_cards.structured_schema import to_framework
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS technique_cards (
@@ -241,10 +242,15 @@ class CardStore:
             )
         return card_id
 
-    def _row(self, row: sqlite3.Row) -> dict[str, Any]:
+    def _row(self, row: sqlite3.Row, raw: bool = False) -> dict[str, Any]:
         out = dict(row)
         for key in ("card", "checks", "resolutions", "usage", "attempts", "versions", "members"):
             out[key] = json.loads(out[key])
+        # Every reader sees the framework's slots (ADR 0068); a v2 card keeps `versions.schema`
+        # 2, which tells the screen its new slots were never filled in. `raw` keeps the card as
+        # stored (an earlier extraction is archived as it was written).
+        if not raw:
+            out["card"] = to_framework(out["card"])
         out["withdrawn"] = bool(out["withdrawn"])
         out["ready"], out["blocks"] = ready(out)
         out["corrected"] = sum(
@@ -252,14 +258,14 @@ class CardStore:
         )
         return out
 
-    def get(self, card_id: str) -> dict[str, Any]:
+    def get(self, card_id: str, raw: bool = False) -> dict[str, Any]:
         with self._lock:
             row = self._db.execute(
                 "SELECT * FROM technique_cards WHERE card_id = ?", (card_id,)
             ).fetchone()
         if row is None:
             raise CardNotFoundError(card_id)
-        return self._row(row)
+        return self._row(row, raw)
 
     def list(self) -> list[dict[str, Any]]:
         with self._lock:
@@ -292,7 +298,7 @@ class CardStore:
 
         The previous extraction and its resolutions are kept in `technique_card_extractions`;
         the new version starts with no resolutions, because the conditions are new."""
-        current = self.get(card_id)
+        current = self.get(card_id, raw=True)
         if current["user_withdrawn_at"]:
             raise ValueError("the card was withdrawn by the user")
         if current["item_ref"] != fields["item_ref"]:

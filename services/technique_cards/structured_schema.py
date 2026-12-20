@@ -145,12 +145,136 @@ STRUCTURED_SCHEMA: dict[str, Any] = {
 }
 
 
-def structured_response_schema() -> dict[str, Any]:
-    return {"name": STRUCTURED_SCHEMA_NAME, "strict": True, "schema": STRUCTURED_SCHEMA}
+# --- v3: the strategy framework's slots (ADR 0068, user decision 2026-12-20) ---------------
+#
+# Conditions gain the field "selection" (filters that pick today's candidates, and multi-day
+# setups); the rest of the framework's slots are statements. v2 cards are read through
+# `to_framework` (universe -> market, position -> sizing; the new slots stay empty).
+
+FRAMEWORK_SCHEMA_NAME = "technique_card_framework"
+FRAMEWORK_SCHEMA_VERSION = 3
+FRAMEWORK_CONDITION_FIELDS = ("selection", "entry", "exit", "stop_loss")
+# Statement slots, in the order the card screen shows them: the optional slots of ADR 0068
+# §1 (stop-loss is a condition field), then the premises, then what no rule can test.
+FRAMEWORK_STATEMENT_FIELDS = (
+    "regime",  # market regime: index state, trade or not, or rules swapped by regime
+    "sizing",  # size per trade, size from a loss limit, positions held at once
+    "scaling",  # split entries / exits and their sizes ("one entry, no split" too)
+    "holding",  # hold-while rules, no target, expected holding period
+    "execution",  # when and how orders go: auction, next open, limit, skip if not reached
+    "reentry",  # buying again after an exit; adding to a winner allowed or not
+    "ranking",  # which candidates first when there are more than the slots
+    "timeframe",  # the chart periods, higher-timeframe trend checks
+    "market",  # premise: which market, or a single-stock example
+    "data_needs",  # premise: data beyond price bars (NAV gap, after-hours quotes ...)
+    "inexpressible",  # what no rule can test (theme "끼", gut feel, philosophy)
+)
+AMBIGUITY_FIELDS = (*FRAMEWORK_CONDITION_FIELDS, *FRAMEWORK_STATEMENT_FIELDS[:-1], "card")
+
+_FRAMEWORK_CONDITION = {
+    **_CONDITION,
+    "properties": {
+        **_CONDITION["properties"],
+        "field": {"type": "string", "enum": list(FRAMEWORK_CONDITION_FIELDS)},
+    },
+}
+_FRAMEWORK_AMBIGUITY = _object(
+    {
+        "field": {
+            "type": "string",
+            "enum": list(AMBIGUITY_FIELDS),
+            "description": "The slot this vague point belongs to; card when it is about all.",
+        },
+        **_AMBIGUITY["properties"],
+    }
+)
+
+FRAMEWORK_SCHEMA: dict[str, Any] = {
+    **_object(
+        {
+            "source_id": {"type": "string"},
+            "title": {"type": "string"},
+            "conditions": {"type": "array", "items": {"$ref": "#/$defs/condition"}},
+            **{
+                name: {"type": "array", "items": {"$ref": "#/$defs/statement"}}
+                for name in FRAMEWORK_STATEMENT_FIELDS
+            },
+            "ambiguities": {"type": "array", "items": {"$ref": "#/$defs/ambiguity"}},
+        }
+    ),
+    "$defs": {
+        "citation": _CITATION,
+        "operand": _OPERAND,
+        "value_citation": _VALUE_CITATION,
+        "condition": _FRAMEWORK_CONDITION,
+        "statement": _STATEMENT,
+        "ambiguity": _FRAMEWORK_AMBIGUITY,
+    },
+}
+
+SCHEMAS = {
+    STRUCTURED_SCHEMA_VERSION: (STRUCTURED_SCHEMA_NAME, STRUCTURED_SCHEMA),
+    FRAMEWORK_SCHEMA_VERSION: (FRAMEWORK_SCHEMA_NAME, FRAMEWORK_SCHEMA),
+}
+# New extractions use v2 until the gateway has evaluated v3 (ADR 0068 §7); v3 is chosen per run.
+DEFAULT_SCHEMA_VERSION = STRUCTURED_SCHEMA_VERSION
 
 
-def validate_structured(card: object) -> list[str]:
-    validator = jsonschema.Draft202012Validator(STRUCTURED_SCHEMA)
+def structured_response_schema(version: int = STRUCTURED_SCHEMA_VERSION) -> dict[str, Any]:
+    name, schema = SCHEMAS[version]
+    return {"name": name, "strict": True, "schema": schema}
+
+
+def is_framework(card: object) -> bool:
+    """A v3 card (it has the framework's slots); a v2 card has `universe` and `position`."""
+    return isinstance(card, dict) and "market" in card
+
+
+def to_framework(card: dict[str, Any]) -> dict[str, Any]:
+    """A card in v3 shape. v2: universe -> market, position -> sizing, the new slots empty, every
+    ambiguity's slot `card` (v2 did not say which slot). A v3 card comes back unchanged."""
+    if is_framework(card):
+        return card
+    out: dict[str, Any] = {
+        "source_id": card.get("source_id", ""),
+        "title": card.get("title", ""),
+        "conditions": list(card.get("conditions") or []),
+    }
+    renamed = {"market": "universe", "sizing": "position"}
+    for name in FRAMEWORK_STATEMENT_FIELDS:
+        out[name] = list(card.get(renamed.get(name, name)) or [])
+    out["ambiguities"] = [{"field": "card", **a} for a in card.get("ambiguities") or []]
+    return out
+
+
+def to_v2(card: dict[str, Any]) -> dict[str, Any]:
+    """A v3 card in v2 shape, for scoring against v2 answer cards: selection conditions count as
+    entry (the rule builder joins them to entry, ADR 0068 §5), market -> universe, sizing ->
+    position, the other new slots are dropped (their citations are still checked)."""
+    if not is_framework(card):
+        return card
+    return {
+        "source_id": card.get("source_id", ""),
+        "title": card.get("title", ""),
+        "conditions": [
+            {**c, "field": "entry"} if c.get("field") == "selection" else c
+            for c in card.get("conditions") or []
+        ],
+        "timeframe": list(card.get("timeframe") or []),
+        "universe": list(card.get("market") or []),
+        "position": list(card.get("sizing") or []),
+        "inexpressible": list(card.get("inexpressible") or []),
+        "ambiguities": [
+            {k: v for k, v in a.items() if k != "field"} for a in card.get("ambiguities") or []
+        ],
+    }
+
+
+def validate_structured(card: object, version: int | None = None) -> list[str]:
+    """Schema errors; `version` None picks v3 for a card with the framework's slots."""
+    if version is None:
+        version = FRAMEWORK_SCHEMA_VERSION if is_framework(card) else STRUCTURED_SCHEMA_VERSION
+    validator = jsonschema.Draft202012Validator(SCHEMAS[version][1])
     errors = sorted(validator.iter_errors(card), key=lambda error: list(error.absolute_path))
     return [
         f"{'/'.join(str(p) for p in error.absolute_path) or '(card)'}: {error.message}"

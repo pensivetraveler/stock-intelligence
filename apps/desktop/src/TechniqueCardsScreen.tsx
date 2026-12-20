@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { useI18n } from "./i18n";
+import { useI18n, type MessageKey } from "./i18n";
 import { Notice } from "./PanelParts";
 import { TechniqueDraftPanel } from "./TechniqueDraftPanel";
 import { MarketApiError } from "./market-api";
 import {
   slotsLabel,
+  OPTIONAL_SLOTS,
+  PREMISE_SLOTS,
+  V2_SLOTS,
   type AddedCondition,
   type CardCondition,
   type CardSummary,
+  type ExtractChoice,
   type Flag,
   type Resolution,
   type TechniqueCard,
@@ -27,6 +31,16 @@ interface Props {
   onClose: () => void;
   /** Tests shorten the job poll. */
   pollMs?: number;
+}
+
+/** The label key of a slot an ambiguity names (ADR 0068): condition fields or statements. */
+function slotKey(field: string): MessageKey {
+  // Every slot the schema allows has both labels (tc.f.* for conditions, tc.s.* otherwise).
+  return (
+    ["selection", "entry", "exit", "stop_loss"].includes(field)
+      ? `tc.f.${field}`
+      : `tc.s.${field}`
+  ) as MessageKey;
 }
 
 function message(error: unknown): string {
@@ -126,6 +140,8 @@ export function TechniqueCardsScreen({
   // With a card already for the source: "version" (new version of its newest card) or
   // "card" (a separate card); the user must pick before extracting (ADR 0056, 2026-11-23).
   const [choice, setChoice] = useState<"version" | "card" | null>(null);
+  // Card schema v3, the framework's slots (ADR 0068): chosen per extraction until evaluated.
+  const [framework, setFramework] = useState(false);
 
   const load = useCallback(
     (refresh = false) => {
@@ -183,13 +199,20 @@ export function TechniqueCardsScreen({
     return () => window.clearInterval(timer);
   }, [api, job, load, openCard, pollMs, t]);
 
-  const showPreview = (source: TechniqueSource, model?: string) => {
+  const showPreview = (
+    source: TechniqueSource,
+    model?: string,
+    withFramework: boolean = framework,
+  ) => {
     setPreview(null);
     setChoice(null);
     setCard(null);
     setPreviewing(source.title || source.source_key);
-    api
-      .preview(source.item_ref, model)
+    // The schema is sent only when v3 is chosen, so a v2 request stays as it was.
+    (withFramework
+      ? api.preview(source.item_ref, model, 3)
+      : api.preview(source.item_ref, model)
+    )
       .then((next) => {
         setPreview(next);
         setError(null);
@@ -204,15 +227,17 @@ export function TechniqueCardsScreen({
   const extract = () => {
     if (!preview) return;
     if (existing.length && choice === null) return;
-    const started = !existing.length
-      ? api.start(preview.item_ref, preview.model)
-      : api.start(
-          preview.item_ref,
-          preview.model,
-          choice === "version"
-            ? { mode: "new_version", cardId: existing[0] }
-            : { mode: "new_card" },
-        );
+    const picked: ExtractChoice | undefined = !existing.length
+      ? undefined
+      : choice === "version"
+        ? { mode: "new_version", cardId: existing[0] }
+        : { mode: "new_card" };
+    const started =
+      preview.schema_version === 3
+        ? api.start(preview.item_ref, preview.model, picked, 3)
+        : picked
+          ? api.start(preview.item_ref, preview.model, picked)
+          : api.start(preview.item_ref, preview.model);
     started
       .then((started) => {
         setJob({ id: started.job_id, item: preview.item_ref });
@@ -297,8 +322,7 @@ export function TechniqueCardsScreen({
   const timeline = card?.timeline ?? null;
   const rows = timeline
     ? timeline.filter(
-        (row) =>
-          !onlyUncited || (!row.conditions.length && !row.universe.length),
+        (row) => !onlyUncited || (!row.conditions.length && !row.market.length),
       )
     : [];
 
@@ -507,6 +531,21 @@ export function TechniqueCardsScreen({
                   </dd>
                 </dl>
                 <p className="workspace-note">{t("tc.sendNote")}</p>
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={preview.schema_version === 3}
+                    onChange={(event) => {
+                      const on = event.target.checked;
+                      setFramework(on);
+                      const source = sources?.find(
+                        (item) => item.item_ref === preview.item_ref,
+                      );
+                      if (source) showPreview(source, preview.model, on);
+                    }}
+                  />
+                  {t("tc.framework")}
+                </label>
                 {existing.length ? (
                   <fieldset className="tc-choice">
                     <legend>
@@ -689,6 +728,9 @@ export function TechniqueCardsScreen({
                     {card.card.ambiguities.map((ambiguity, index) => (
                       <label key={index} className="tc-answer">
                         <span>
+                          {ambiguity.field && ambiguity.field !== "card"
+                            ? `[${t(slotKey(ambiguity.field))}] `
+                            : ""}
                           {ambiguity.text} — {ambiguity.question}
                         </span>
                         <input
@@ -723,6 +765,7 @@ export function TechniqueCardsScreen({
                           );
                         }}
                       >
+                        <option value="selection">{t("tc.f.selection")}</option>
                         <option value="entry">{t("tc.f.entry")}</option>
                         <option value="exit">{t("tc.f.exit")}</option>
                       </select>
@@ -769,28 +812,46 @@ export function TechniqueCardsScreen({
                 </section>
                 {(
                   [
-                    "universe",
-                    "timeframe",
-                    "position",
-                    "inexpressible",
+                    ["tc.optional", OPTIONAL_SLOTS],
+                    ["tc.premises", PREMISE_SLOTS],
+                    ["tc.unmeasured", ["inexpressible"] as const],
                   ] as const
-                ).map((name) =>
-                  card.card[name].length ? (
-                    <section key={name} aria-label={t(`tc.s.${name}`)}>
-                      <h4>{t(`tc.s.${name}`)}</h4>
-                      <ul>
-                        {card.card[name].map((statement, index) => (
-                          <li key={index}>
-                            {statement.text}{" "}
-                            {statement.citations
-                              .map((citation) => `[${citation.locator}]`)
-                              .join(" ")}
-                          </li>
-                        ))}
-                      </ul>
-                    </section>
-                  ) : null,
-                )}
+                ).map(([group, names]) => (
+                  <section key={group} aria-label={t(group)}>
+                    <h4>{t(group)}</h4>
+                    <dl className="tc-facts">
+                      {names.map((name) => {
+                        const items = card.card[name] ?? [];
+                        const v2 = card.versions?.schema !== 3;
+                        return [
+                          <dt key={`${name}-t`}>{t(`tc.s.${name}`)}</dt>,
+                          <dd key={`${name}-d`}>
+                            {items.length ? (
+                              <ul>
+                                {items.map((statement, index) => (
+                                  <li key={index}>
+                                    {statement.text}{" "}
+                                    {statement.citations
+                                      .map(
+                                        (citation) => `[${citation.locator}]`,
+                                      )
+                                      .join(" ")}
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : (
+                              <span className="workspace-note">
+                                {v2 && !V2_SLOTS.includes(name)
+                                  ? t("tc.notAskedV2")
+                                  : t("tc.notInSource")}
+                              </span>
+                            )}
+                          </dd>,
+                        ];
+                      })}
+                    </dl>
+                  </section>
+                ))}
                 <button
                   type="button"
                   className="primary-button"
@@ -834,7 +895,7 @@ export function TechniqueCardsScreen({
                           <li
                             key={`${row.time}${row.text}`}
                             className={
-                              row.conditions.length || row.universe.length
+                              row.conditions.length || row.market.length
                                 ? "tc-cited"
                                 : undefined
                             }
@@ -846,9 +907,9 @@ export function TechniqueCardsScreen({
                                 #{index + 1}
                               </span>
                             ))}
-                            {row.universe.map((index) => (
+                            {row.market.map((index) => (
                               <span key={`u${index}`} className="tc-mark">
-                                {t("tc.s.universe")} {index + 1}
+                                {t("tc.s.market")} {index + 1}
                               </span>
                             ))}
                           </li>
