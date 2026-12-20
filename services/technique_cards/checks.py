@@ -103,17 +103,17 @@ def _cited_positions(item: dict[str, Any], unit: str) -> list[int]:
 
 
 def timeline(card: dict[str, Any], lines: list[Line]) -> list[dict[str, Any]]:
-    """Each source line with what cites it (conditions by index, universe by index). A page or
+    """Each source line with what cites it (conditions by index, market by index). A page or
     paragraph citation marks every line of that page or paragraph."""
     unit = unit_of(lines)
     marks: dict[int, dict[str, list[int]]] = {}
-    for kind in ("conditions", "universe"):
+    for kind in ("conditions", "market"):
         for index, item in enumerate(card.get(kind) or []):
             for at in _cited_positions(item, unit):
                 if unit != "time":
                     for i, line in enumerate(lines):
                         if line.seconds == at:
-                            marks.setdefault(i, {"conditions": [], "universe": []})[kind].append(
+                            marks.setdefault(i, {"conditions": [], "market": []})[kind].append(
                                 index
                             )
                     continue
@@ -122,13 +122,13 @@ def timeline(card: dict[str, Any], lines: list[Line]) -> list[dict[str, Any]]:
                 )
                 if nearest is None or abs(lines[nearest].seconds - at) > WINDOW_SECONDS:
                     continue
-                marks.setdefault(nearest, {"conditions": [], "universe": []})[kind].append(index)
+                marks.setdefault(nearest, {"conditions": [], "market": []})[kind].append(index)
     return [
         {
             "time": format_locator(line.unit, line.seconds),
             "text": line.text,
             "conditions": sorted(set(marks.get(i, {}).get("conditions", []))),
-            "universe": sorted(set(marks.get(i, {}).get("universe", []))),
+            "market": sorted(set(marks.get(i, {}).get("market", []))),
         }
         for i, line in enumerate(lines)
     ]

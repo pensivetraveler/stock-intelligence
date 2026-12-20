@@ -187,7 +187,7 @@ def test_indented_rule_paths_from_the_model_still_keep_the_scripted_rules(
 def test_when_the_script_converts_every_item_no_model_is_called(tmp_path: Path) -> None:
     store = _store(tmp_path)
     row = _ready_card(store)
-    row["card"]["position"] = []
+    row["card"]["sizing"] = []
     row["card"]["conditions"][1]["right"] = _op("indicator", "ma")  # an assumed length
 
     def call(system: str, messages: list[dict[str, Any]]) -> dict[str, Any]:

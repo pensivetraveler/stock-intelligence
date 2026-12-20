@@ -37,13 +37,14 @@ import httpx
 from services.technique_cards.citations import Line, format_locator, format_transcript, unit_of
 from services.technique_cards.evalset import STRUCTURED_MAX_TOKENS, split_parts
 from services.technique_cards.prompt import (
+    FRAMEWORK_PROMPT_VERSION,
     STRUCTURED_PROMPT_VERSION,
     STRUCTURED_SYSTEM,
     structured_prompt,
 )
 from services.technique_cards.structured_schema import (
-    STRUCTURED_SCHEMA,
-    STRUCTURED_SCHEMA_NAME,
+    DEFAULT_SCHEMA_VERSION,
+    SCHEMAS,
     STRUCTURED_SCHEMA_VERSION,
     validate_structured,
 )
@@ -219,12 +220,12 @@ class Extraction:
 Caller = Callable[[str, str, str, Keys], tuple[dict[str, Any], dict[str, Any]]]
 
 
-def _parse_card(text: str) -> dict[str, Any]:
+def _parse_card(text: str, schema: int = STRUCTURED_SCHEMA_VERSION) -> dict[str, Any]:
     try:
         card = json.loads(text)
     except ValueError as exc:
         raise AttemptFailed("not JSON") from exc
-    errors = validate_structured(card)
+    errors = validate_structured(card, schema)
     if errors:
         raise AttemptFailed(f"schema: {errors[0][:200]}")
     assert isinstance(card, dict)
@@ -236,6 +237,7 @@ def call_anthropic(
     prompt: str,
     keys: Keys,
     transport: httpx.BaseTransport | None = None,
+    schema: int = STRUCTURED_SCHEMA_VERSION,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     if not keys.anthropic:
         raise AttemptFailed("no Claude (Anthropic) key on the Keys screen", key=True)
@@ -244,7 +246,7 @@ def call_anthropic(
         "max_tokens": STRUCTURED_MAX_TOKENS,
         "system": system,
         "messages": [{"role": "user", "content": prompt}],
-        "output_config": {"format": {"type": "json_schema", "schema": STRUCTURED_SCHEMA}},
+        "output_config": {"format": {"type": "json_schema", "schema": SCHEMAS[schema][1]}},
     }
     headers = {"x-api-key": keys.anthropic, "anthropic-version": ANTHROPIC_VERSION}
     try:
@@ -278,7 +280,7 @@ def call_anthropic(
         b.get("text", "") for b in message.get("content") or [] if b.get("type") == "text"
     )
     try:
-        return _parse_card(text), usage
+        return _parse_card(text, schema), usage
     except AttemptFailed as exc:
         raise AttemptFailed(exc.reason, usage) from exc
 
@@ -289,6 +291,7 @@ def call_openrouter(
     keys: Keys,
     transport: httpx.BaseTransport | None = None,
     model: str = FALLBACK_MODEL,
+    schema: int = STRUCTURED_SCHEMA_VERSION,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     if not keys.openrouter:
         raise AttemptFailed("no OpenRouter key on the Keys screen", key=True)
@@ -302,9 +305,9 @@ def call_openrouter(
         "response_format": {
             "type": "json_schema",
             "json_schema": {
-                "name": STRUCTURED_SCHEMA_NAME,
+                "name": SCHEMAS[schema][0],
                 "strict": True,
-                "schema": STRUCTURED_SCHEMA,
+                "schema": SCHEMAS[schema][1],
             },
         },
         # Data grade private: only providers that neither train on nor keep the prompt.
@@ -342,7 +345,7 @@ def call_openrouter(
         raise AttemptFailed("length", usage)
     text = str((choice.get("message") or {}).get("content") or "")
     try:
-        return _parse_card(text), usage
+        return _parse_card(text, schema), usage
     except AttemptFailed as exc:
         raise AttemptFailed(exc.reason, usage) from exc
 
@@ -374,18 +377,22 @@ def ladder(model: str = INITIAL_DEFAULT) -> tuple[str, ...]:
     return (model, model) if model == FALLBACK_MODEL else (model, model, FALLBACK_MODEL)
 
 
-def _default_caller(transport: httpx.BaseTransport | None) -> Caller:
+def _default_caller(
+    transport: httpx.BaseTransport | None, schema: int = STRUCTURED_SCHEMA_VERSION
+) -> Caller:
     def call(
         model: str, system: str, prompt: str, keys: Keys
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         if model == SONNET_MODEL:
-            return call_anthropic(system, prompt, keys, transport)
-        return call_openrouter(system, prompt, keys, transport, model=model)
+            return call_anthropic(system, prompt, keys, transport, schema=schema)
+        return call_openrouter(system, prompt, keys, transport, model=model, schema=schema)
 
     return call
 
 
-def prompts_for(source_id: str, title: str, lines: list[Line]) -> list[str]:
+def prompts_for(
+    source_id: str, title: str, lines: list[Line], schema: int = STRUCTURED_SCHEMA_VERSION
+) -> list[str]:
     """The prompt of each time slice, exactly as sent (the screen can show slices and sizes)."""
     parts = split_parts(lines)
     unit = unit_of(lines)
@@ -398,6 +405,7 @@ def prompts_for(source_id: str, title: str, lines: list[Line]) -> list[str]:
             None if len(parts) == 1 else (k, len(parts)),
             (format_locator(unit, part[0].seconds), format_locator(unit, part[-1].seconds), whole),
             unit,
+            schema,
         )
         for k, part in enumerate(parts, start=1)
     ]
@@ -465,15 +473,16 @@ def extract_card(
     model: str = INITIAL_DEFAULT,
     default: str = INITIAL_DEFAULT,
     limits: LimitBook | None = None,
+    schema: int = DEFAULT_SCHEMA_VERSION,
 ) -> Extraction:
     order = chain(model, default)
     if not lines:
         raise ExtractionError("the source has no text lines", [])
-    caller = call or _default_caller(transport)
+    caller = call or _default_caller(transport, schema)
     attempts: list[dict[str, Any]] = []
     switches: list[dict[str, Any]] = []
     cards: list[object] = []
-    prompts = prompts_for(source_id, title, lines)
+    prompts = prompts_for(source_id, title, lines, schema)
     for k, prompt in enumerate(prompts, start=1):
         card = _slice(k, prompt, keys, caller, model, order, limits, attempts, switches)
         if card is None:
@@ -495,3 +504,12 @@ VERSIONS = {
     "model": INITIAL_DEFAULT,
     "fallback": FALLBACK_MODEL,
 }
+# The prompt that goes with each card schema.
+PROMPT_FOR_SCHEMA = {
+    STRUCTURED_SCHEMA_VERSION: STRUCTURED_PROMPT_VERSION,
+    3: FRAMEWORK_PROMPT_VERSION,
+}
+
+
+def versions_for(schema: int) -> dict[str, Any]:
+    return VERSIONS | {"schema": schema, "prompt": PROMPT_FOR_SCHEMA[schema]}

@@ -269,3 +269,94 @@ def test_merge_drops_overlap_repeats_and_flags_conflicts() -> None:
     merged = merge_parts([first, changed], "demo")
     assert isinstance(merged, dict) and len(merged["conditions"]) == 4
     assert any("구간마다" in a["text"] for a in merged["ambiguities"])
+
+
+# --- card schema v3: the strategy framework's slots (ADR 0068) ----------------------------
+
+
+def _framework_card() -> dict[str, Any]:
+    from services.technique_cards.structured_schema import FRAMEWORK_STATEMENT_FIELDS
+
+    card = _card()
+    v3: dict[str, Any] = {
+        "source_id": card["source_id"],
+        "title": card["title"],
+        "conditions": card["conditions"],
+        **{name: [] for name in FRAMEWORK_STATEMENT_FIELDS},
+        "ambiguities": [{"field": "entry", **a} for a in card["ambiguities"]],
+    }
+    v3["regime"] = [
+        {"text": "If the tools disagree, wait.", "basis": "source",
+         "citations": _cite("01:40", "If the tools disagree, just wait and do not trade.")}
+    ]  # fmt: skip
+    return v3
+
+
+def test_framework_schema_is_strict_and_reads_v2_cards() -> None:
+    from services.technique_cards.structured_schema import (
+        FRAMEWORK_SCHEMA,
+        FRAMEWORK_STATEMENT_FIELDS,
+        structured_response_schema,
+        to_framework,
+        to_v2,
+    )
+
+    for item in [FRAMEWORK_SCHEMA, *FRAMEWORK_SCHEMA["$defs"].values()]:
+        if item.get("type") == "object":
+            assert item["additionalProperties"] is False
+            assert item["required"] == list(item["properties"])
+    assert json.dumps(FRAMEWORK_SCHEMA).count('"comparator"') == 2
+    assert structured_response_schema(3)["name"] == "technique_card_framework"
+    v3 = _framework_card()
+    v3["conditions"][0]["field"] = "selection"
+    assert validate_structured(v3) == []  # picks v3 by its slots
+    assert validate_structured(v3, 2)  # v2 has no selection and no regime
+    v2 = _card()
+    v2["universe"] = [{"text": "Large caps", "basis": "source", "citations": []}]
+    v2["position"] = [{"text": "Bet small", "basis": "source", "citations": []}]
+    read = to_framework(v2)
+    assert validate_structured(read) == []
+    assert read["market"] == v2["universe"] and read["sizing"] == v2["position"]
+    assert all(read[name] == [] for name in ("regime", "scaling", "reentry", "ranking"))
+    assert {a["field"] for a in read["ambiguities"]} == {"card"}
+    assert to_framework(read) is read
+    assert set(FRAMEWORK_STATEMENT_FIELDS) >= {"market", "data_needs", "inexpressible"}
+    back = to_v2(v3)
+    assert validate_structured(back, 2) == []
+    assert back["conditions"][0]["field"] == "entry"
+
+
+def test_framework_prompt_names_the_slots() -> None:
+    text = structured_prompt("x", "t", "[00:01] a", schema=3)
+    for word in ("selection", "regime", "scaling", "execution", "reentry", "ranking", "data_needs"):
+        assert word in text
+    assert "selection" not in structured_prompt("x", "t", "[00:01] a")
+
+
+def test_framework_card_scores_selection_as_entry_and_checks_every_citation() -> None:
+    v3 = _framework_card()
+    v3["conditions"][0]["field"] = "selection"
+    result = score_structured(v3, ANSWER, TRANSCRIPT)
+    assert result.schema_errors == [] and result.conditions_matched == 3
+    assert result.citations == score_structured(_card(), ANSWER, TRANSCRIPT).citations + 1
+    v3["regime"][0]["citations"] = _cite("01:40", "never said")
+    assert score_structured(v3, ANSWER, TRANSCRIPT).citation_failures
+
+
+def test_framework_merge_and_eval_set(tmp_path: Any) -> None:
+    from services.technique_cards.structured_scoring import merge_parts
+
+    changed = _framework_card()
+    changed["conditions"] = [copy.deepcopy(changed["conditions"][0])]
+    changed["conditions"][0]["right"]["period"] = 20
+    changed["conditions"][0]["citations"] = _cite("03:10", "The target is three ATR above")
+    merged = merge_parts([_framework_card(), changed], "demo")
+    assert isinstance(merged, dict) and validate_structured(merged) == []
+    assert len(merged["regime"]) == 1  # said again in the overlap: kept once
+    conflict = [a for a in merged["ambiguities"] if "구간마다" in a["text"]]
+    assert conflict and conflict[0]["field"] == "entry"
+    items = [{"source_id": "demo", "title": "demo", "transcript": "[00:10] a", "answer": ANSWER}]
+    evalset.write_structured(tmp_path, "t", "private", items, "note", schema=3)
+    full = json.loads((tmp_path / "evalset.json").read_text())
+    assert full["responseSchema"]["name"] == "technique_card_framework"
+    assert "selection" in full["cases"][0]["prompt"]

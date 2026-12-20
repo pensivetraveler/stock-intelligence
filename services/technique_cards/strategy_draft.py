@@ -46,7 +46,7 @@ from services.technique_cards.extract import (
 # 5: the user picks the items of a draft (`selected`, `label`) and the rules may hold a
 # base-bar Fibonacci setup (ADR 0061).
 # 6: the prompt names "upper_wick_pct" (the upper wick as a percent of the bar's range).
-DRAFT_VERSION = 6
+DRAFT_VERSION = 7  # 7: selection items (card schema v3, ADR 0068)
 MAX_TOKENS = 16_000
 TIMEOUT_SECONDS = 300.0
 
@@ -117,9 +117,11 @@ strategy from the one the source teaches, so never guess. Answer in the required
 - Use the investor's answers to vague points when they settle a number; say so in `notes`.
 - Add nothing the card does not have. Every condition in the definition must be reached by a
   pointer. Leave `sizing` out unless a numbered item states the size.
+- A "selection" item picks which stocks are candidates; the rules have no separate place for
+  it, so it is an entry condition, joined to the others in `entry` with "all".
 - Items with `fixed_rule` were converted by code from their slots: put that condition into
-  `entry` (an entry item; in a setup, into `setup.base` or `setup.breakout`) or `exit` (an
-  exit or stop item) exactly as written and point the item at it. `fixed_field` sets that
+  `entry` (an entry or selection item; in a setup, into `setup.base` or `setup.breakout`) or
+  `exit` (an exit or stop item) exactly as written and point the item at it. `fixed_field` sets that
   top-level field to the value given; `fixed_absent` is an "absent" item for that field.
   Never change them; build the other items around them. When
   the item's text says more than its fixed rule (a second condition the slots left out), mark
@@ -157,7 +159,7 @@ def _entries(row: dict[str, Any]) -> list[dict[str, Any]]:
     for added in row["resolutions"].get("added") or []:
         text = f"[{added.get('field')}, long, user-added] {added.get('text')}"
         entries.append({"text": text, "condition": None})
-    for statement in row["card"].get("position") or []:
+    for statement in row["card"].get("sizing") or []:
         entries.append({"text": f"[position] {statement.get('text')}", "condition": None})
     return entries
 
@@ -236,13 +238,24 @@ def request_text(
         for key, value in sorted(answers.items(), key=lambda kv: int(kv[0]))
         if key.isdigit() and int(key) < len(vague) and str(value).strip()
     ]
-    context = [s.get("text") for name in ("timeframe", "universe") for s in card.get(name) or []]
+    context = [s.get("text") for name in ("timeframe", "market") for s in card.get(name) or []]
+    # The framework's other slots (ADR 0068): context for the model, not numbered items.
+    framework = [
+        f"[{name}] {s.get('text')}"
+        for name in ("regime", "scaling", "holding", "execution", "reentry", "ranking")
+        for s in card.get(name) or []
+    ]
     variant = [f"This draft is one way of trading the card, named by the investor: {label}"]
     return "\n".join(
         [
             f"Technique card: {row['title']}",
             *(variant if label else []),
             "Timeframe and universe (context, not rules): " + " / ".join(map(str, context)),
+            *(
+                ["Other parts of the technique (context, not rules): " + " / ".join(framework)]
+                if framework
+                else []
+            ),
             "Investor's answers to vague points:",
             *(answered or ["- none"]),
             "",

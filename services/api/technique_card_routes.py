@@ -47,7 +47,7 @@ from services.technique_cards.extract import (
 from services.technique_cards.library import LibraryError
 from services.technique_cards.service import SourceWithdrawnError, TechniqueCards
 from services.technique_cards.store import CardNotFoundError
-from services.technique_cards.structured_schema import STRUCTURED_SCHEMA
+from services.technique_cards.structured_schema import FRAMEWORK_SCHEMA
 
 # A library item, or a series of items (`kl-series:<name>`, name 1-256 characters, #SIW-lib-23).
 ITEM_REF = (
@@ -55,7 +55,8 @@ ITEM_REF = (
     r"|kl-series:[^\x00-\x1f\x7f]{1,256})$"
 )
 _CONDITION_VALIDATOR = jsonschema.Draft202012Validator(
-    {**STRUCTURED_SCHEMA["$defs"]["condition"], "$defs": STRUCTURED_SCHEMA["$defs"]}
+    # v3's condition: v2's plus the field "selection" (ADR 0068), so it checks both.
+    {**FRAMEWORK_SCHEMA["$defs"]["condition"], "$defs": FRAMEWORK_SCHEMA["$defs"]}
 )
 
 
@@ -79,6 +80,9 @@ class ItemRequest(BaseModel):
     item_ref: str = Field(pattern=ITEM_REF)
     # The default model setting unless the user picks another model for this extraction.
     model: ModelChoice | None = None
+    # Card schema: 2 (default) or 3, the strategy framework's slots (ADR 0068), not yet
+    # evaluated by the gateway.
+    schema_version: Literal[2, 3] | None = None
 
 
 class ExtractRequest(ItemRequest):
@@ -123,7 +127,7 @@ class AddedCondition(BaseModel):
     """A condition the user wrote; it is theirs, not the source's."""
 
     model_config = ConfigDict(extra="forbid")
-    field: Literal["entry", "exit"]
+    field: Literal["selection", "entry", "exit"]
     text: str = Field(min_length=1, max_length=500)
 
 
@@ -221,7 +225,10 @@ def register_technique_card_routes(
                     request, 404, "technique_source_not_found", "No current item with that tag"
                 )
             return JSONResponse(
-                {"kind": "technique_source_preview", **service.preview(source, body.model)}
+                {
+                    "kind": "technique_source_preview",
+                    **service.preview(source, body.model, body.schema_version),
+                }
             )
         except SourceWithdrawnError as exc:
             return error_response(request, 409, "technique_source_withdrawn", str(exc))
@@ -270,7 +277,13 @@ def register_technique_card_routes(
         def work() -> None:
             card_id, error, attempts = None, "", []
             try:
-                card_id = service.extract(source, current_keys, model=body.model, replace=replace)
+                card_id = service.extract(
+                    source,
+                    current_keys,
+                    model=body.model,
+                    replace=replace,
+                    schema=body.schema_version,
+                )
             except ExtractionError as exc:
                 error, attempts = str(exc), exc.attempts
             except (SourceWithdrawnError, LibraryError, ValueError) as exc:

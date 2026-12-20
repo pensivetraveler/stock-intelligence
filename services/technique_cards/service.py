@@ -28,7 +28,6 @@ from services.technique_cards.citations import (
 from services.technique_cards.extract import (
     CHOOSABLE_MODELS,
     PRICES,
-    VERSIONS,
     Caller,
     Extraction,
     Keys,
@@ -36,6 +35,7 @@ from services.technique_cards.extract import (
     extract_card,
     ladder,
     prompts_for,
+    versions_for,
 )
 from services.technique_cards.library import (
     SERIES_PREFIX,
@@ -46,6 +46,7 @@ from services.technique_cards.library import (
     Source,
 )
 from services.technique_cards.store import CardStore
+from services.technique_cards.structured_schema import DEFAULT_SCHEMA_VERSION
 
 # Rough sizes for the preview only (not measured per source): Korean and English captions
 # average about 2.5 characters a token; a structured card was ~6000 output tokens a slice.
@@ -141,12 +142,15 @@ class TechniqueCards:
     def _lines(fetched: Fetched) -> list[Line]:
         return parse_source(fetched.path.read_text(encoding="utf-8", errors="replace"))
 
-    def preview(self, source: Source, model: str | None = None) -> dict[str, Any]:
+    def preview(
+        self, source: Source, model: str | None = None, schema: int | None = None
+    ) -> dict[str, Any]:
         model = model or self.store.default_model()
+        schema = schema or DEFAULT_SCHEMA_VERSION
         fetched, outcome, volumes = self._usable_source(source)
         lines = self._lines(fetched)
         prompts = prompts_for(
-            source.source_key or source.item_ref, self._prompt_title(source, volumes), lines
+            source.source_key or source.item_ref, self._prompt_title(source, volumes), lines, schema
         )
         input_tokens = sum(int(Decimal(len(p)) / CHARS_PER_TOKEN) for p in prompts)
         output_tokens = OUTPUT_TOKENS_PER_PART * len(prompts)
@@ -166,6 +170,7 @@ class TechniqueCards:
             "limit_fallback": " → ".join(chain(model, self.store.default_model())[1:]),
             "models": list(CHOOSABLE_MODELS),
             "default_model": self.store.default_model(),
+            "schema_version": schema,
             "estimated_cost_usd": format(cost.quantize(Decimal("0.01")), "f"),
             "estimate_note": "추정(글자 수 기준, 실측 아님)",
             "verification_status": fetched.verification_status,
@@ -181,12 +186,14 @@ class TechniqueCards:
         call: Caller | None = None,
         model: str | None = None,
         replace: str | None = None,
+        schema: int | None = None,
     ) -> str:
         """Extract, check and store; returns the card id. Raises on any failure.
 
         `replace` is a card of the same source the user chose to give a new version to,
         instead of a new card (ADR 0056, 2026-11-23)."""
         model = model or self.store.default_model()
+        schema = schema or DEFAULT_SCHEMA_VERSION
         fetched, outcome, volumes = self._usable_source(source)
         lines = self._lines(fetched)
         extraction: Extraction = extract_card(
@@ -198,6 +205,7 @@ class TechniqueCards:
             model=model,
             default=self.store.default_model(),
             limits=self.store,
+            schema=schema,
         )
         checks = check_card(extraction.card, lines)
         usage = extraction.usage | {"parts": extraction.parts, "flags": checks["counts"]}
@@ -209,7 +217,7 @@ class TechniqueCards:
             "checks": checks,
             "usage": usage,
             "attempts": extraction.attempts,
-            "versions": VERSIONS
+            "versions": versions_for(schema)
             | {"model": model, "fallback": ladder(model)[-1], "source_unit": unit_of(lines)},
             "context_ref": fetched.context_ref,
             "revision_ref": fetched.revision_ref,

@@ -82,6 +82,61 @@ Source:
 {source}"""
 
 
+# --- v4: the strategy framework's slots (card schema v3, ADR 0068, 2026-12-20) ------------
+# Not evaluated yet: the gateway runs the v3 eval set before v4 becomes the default.
+
+FRAMEWORK_PROMPT_VERSION = 4
+
+FRAMEWORK_INSTRUCTIONS = """Write the technique card for the source below as JSON matching the \
+schema. Each selection / entry / exit / stop-loss rule is one item of `conditions`, written in \
+slots.
+
+Rules:
+- Only rules the source states as part of this technique. Comparisons with other versions, \
+backtest variations, parameter sweeps and anecdotes are not rules. If you infer something the \
+source does not say, mark it basis "claude_inference".
+- Rules stated as "no / never / only" are rules too: long only, no profit target, no stop, \
+skip a signal, do not trade when ... — write them as conditions (comparator "none" or "other" \
+when they have no comparison).
+- field: selection = which stocks become today's candidates (filters such as minimum trading \
+value, exclude after a surge, and multi-day setups that must exist before a buy, such as a \
+base candle then a pullback); entry = the moment to buy once a stock is a candidate; exit = \
+sell incl. take profit; stop_loss = loss-limiting exits incl. trailing stops. When one rule is \
+both the exit and the stop (sell when the close breaks the 10-day low), write it once as exit.
+- Slots: side (long, short or both), left · comparator · right (for example close cross_above \
+ema period 20; rsi below value 30; stop_price below entry_price by atr_multiple 2; \
+holding_bars at_or_above bars 3), timeframe of the condition or "". Use name "other" and \
+comparator "other" when no slot fits, and say it in text. period and value are null unless \
+the source says the number.
+- Every number in a condition (period or value) has a value_citation: the number, and the \
+locator and exact quote of the line where the source says it. Do not cite one line for a \
+number said on another. Numbers said in words count ("fifty", "두 배").
+- Every condition and statement has citations: {locator_rule}
+- Statements (short sentences with citations), one idea each: regime (market or index state: \
+trade only when the index is above its 20-day line, or other rules in a falling market), \
+sizing (money per trade, size from a loss limit, positions at once), scaling (split buys or \
+sells and their shares; also "one buy, no split"), holding (hold while ..., no target, how \
+long trades last), execution (when and how orders are placed: closing auction, next open, \
+limit price, skip when the price is not reached), reentry (buying again after an exit, adding \
+to a winner or not), ranking (which candidates first when there are too many), timeframe \
+(chart periods, higher-timeframe trend), market (which market or stocks the source trades), \
+data_needs (data beyond price bars the rules need), inexpressible (advice no rule can test).
+- A rule that a backtest can test as stated belongs in conditions, not in a statement. A \
+statement repeats no condition.
+- A stated rule with no measure ("volume should surge", "a strong candle", "near the line") is \
+not a condition: put it in ambiguities if a number could settle it (give the question to ask \
+the user and the slot it belongs to in field, or "card"), otherwise in inexpressible. Never \
+in both.
+- Write text in the source's language. Empty lists when absent.
+{source_note}
+{part_note}
+source_id: {source_id}
+title: {title}
+
+Source:
+{source}"""
+
+
 # Where a citation points, by the source's unit (citations.source_unit). The "time" wording is
 # the evaluated prompt v3, unchanged; "page" and "para" are new (2026-11-15, not evaluated).
 LOCATOR_RULES = {
@@ -108,9 +163,11 @@ def structured_prompt(
     part: tuple[int, int] | None = None,
     span: tuple[str, str, str] | None = None,
     unit: str = "time",
+    schema: int = 2,
 ) -> str:
     """`part` (k, n) and `span` (from, to, whole length) mark a slice of a long source; `unit`
-    is how the source is cited (time, page or para)."""
+    is how the source is cited (time, page or para); `schema` 3 asks for the framework's slots
+    (prompt v4) instead of v2's (prompt v3)."""
     note = ""
     if part is not None:
         where = f" covering {span[0]}-{span[1]} of a {span[2]} source" if span else ""
@@ -120,7 +177,8 @@ def structured_prompt(
             "in this part only. The parts are merged afterwards. The speaker may revise a rule "
             "said in another part: write what this part says.\n"
         )
-    return STRUCTURED_INSTRUCTIONS.format(
+    template = FRAMEWORK_INSTRUCTIONS if schema == 3 else STRUCTURED_INSTRUCTIONS
+    return template.format(
         source_id=source_id,
         title=title,
         source=source,
