@@ -3998,3 +3998,9 @@
 - **한 일:** `services/screening/candidates_cli.py`와 `scripts/siw-candidates`. `days [--limit N]`은 기록 있는 날과 요약 수, `day [--date D] [--as-of T]`는 그날 후보 압축 행, `--full`은 API 문서 전체를 JSON 하나로 낸다. 상주 API에 GET만 보내고 표준 라이브러리만 쓴다. 종료 0 답함·2 사용법/세션 없는 날·5 API 못 읽음.
 - **핸드오프:** `docs/runbooks/codex-candidates.md`(지킬 것·명령·출력 필드·종료 코드·예). AGENTS.md 문서 목록에 한 줄.
 - **시험:** `tests/screening/test_candidates_cli.py` 6개. 상주 API(f85b6b5)로 `days --limit 3`(12-08 53/53/0), `day --date 2026-12-04`(71/71), `day --date 2026-12-06`(종료 2) 실확인.
+
+## 2026-12-20 전략 공통 프레임워크 초안 (ADR 0068, proposed)
+
+- **요청:** 사용자 "전략에 대한 공통 프레임워크를 구성해보려고 해"(12-07), 필수 3칸·손절은 분석 단계 선택·최종 수립 필수(12-07), 선택 칸 "제안대로 9개"(12-20), "ADR 초안 써"(12-20).
+- **한 일:** `docs/decisions/0068-strategy-common-framework.md`. 기법 카드 6장(상주 API 조회)에서 필수 3칸 밖 요소 14가지를 칸별로 정리하고, 규칙 빌더 정의 키와 대응을 맞췄다(코드 읽기만, 동작 시험 안 함).
+- **남은 것:** 적용 순서·칸별 세부 항목·먼저 구현할 빠진 칸을 사용자가 정한다. 코드·스키마 변경 없음.
