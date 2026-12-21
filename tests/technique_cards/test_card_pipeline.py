@@ -1422,7 +1422,7 @@ def test_extraction_with_framework_slots_is_chosen_per_run(
     assert asked == [2, 3]  # v2 stays the default until the gateway has evaluated v3
     old, new = (client.get(f"/v1/technique-cards/{i}").json() for i in ids)
     assert old["versions"]["schema"] == 2 and old["versions"]["prompt"] == 3
-    assert new["versions"]["schema"] == 3 and new["versions"]["prompt"] == 5
+    assert new["versions"]["schema"] == 3 and new["versions"]["prompt"] == 6
     for row in (old, new):  # every reader sees the framework's slots
         assert all(name in row["card"] for name in FRAMEWORK_STATEMENT_FIELDS)
         assert "universe" not in row["card"] and "market" in row["timeline"][0]
