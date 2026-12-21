@@ -378,10 +378,13 @@ def test_v3_answers_score_selection_as_entry_and_slot_items_in_statements() -> N
     assert "regime: tools disagree -> wait" in result.missed
 
 
-def test_framework_prompt_v5_asks_for_every_taught_method() -> None:
+def test_framework_prompt_v6_asks_only_for_separate_complete_setups() -> None:
+    from services.technique_cards.evalset import FRAMEWORK_MAX_TOKENS, STRUCTURED_MAX_TOKENS
     from services.technique_cards.prompt import FRAMEWORK_PROMPT_VERSION, structured_prompt
 
     text = structured_prompt("d", "t", "[00:01] hi", schema=3)
-    assert FRAMEWORK_PROMPT_VERSION == 5
-    assert "more than one method" in text and "inexpressible" in text
-    assert "more than one method" not in structured_prompt("d", "t", "[00:01] hi")  # v3 unchanged
+    assert FRAMEWORK_PROMPT_VERSION == 6
+    assert "separate setups" in text and "not separate setups" in text
+    assert "more than one method" not in text  # the v5 line is gone
+    assert "separate setups" not in structured_prompt("d", "t", "[00:01] hi")  # v3 unchanged
+    assert (FRAMEWORK_MAX_TOKENS, STRUCTURED_MAX_TOKENS) == (32000, 16000)

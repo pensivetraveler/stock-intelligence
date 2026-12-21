@@ -3,9 +3,9 @@
 - Model: the default from the technique settings (Fable, Argon or Astra through OpenRouter,
   user request 2026-11-15; first default Argon, gateway assignment 2026-11-15
   `local-ai-gateway 9f2994a`), or the model the user picks for one run. Strict json_schema,
-  max_tokens 16000, OpenRouter with data collection denied (data grade private). Sonnet with
-  the Keys screen's Anthropic key stays choosable. Fallback `openai/gpt-6-luna`. Chinese
-  vendors are not used.
+  max_tokens 16000 (32000 for card schema v3), OpenRouter with data collection denied (data
+  grade private). Sonnet with the Keys screen's Anthropic key stays choosable. Fallback
+  `openai/gpt-6-luna`. Chinese vendors are not used.
 - A source over 30 minutes is cut into ~20-minute slices with 30 s overlap (the evaluated
   method); each slice is one call, and the cards are merged by script.
 - A slice whose answer is cut off (length), refused, or does not match the schema, or whose
@@ -35,7 +35,11 @@ from typing import Any, Protocol
 import httpx
 
 from services.technique_cards.citations import Line, format_locator, format_transcript, unit_of
-from services.technique_cards.evalset import STRUCTURED_MAX_TOKENS, split_parts
+from services.technique_cards.evalset import (
+    FRAMEWORK_MAX_TOKENS,
+    STRUCTURED_MAX_TOKENS,
+    split_parts,
+)
 from services.technique_cards.prompt import (
     FRAMEWORK_PROMPT_VERSION,
     STRUCTURED_PROMPT_VERSION,
@@ -243,7 +247,7 @@ def call_anthropic(
         raise AttemptFailed("no Claude (Anthropic) key on the Keys screen", key=True)
     body = {
         "model": SONNET_MODEL,
-        "max_tokens": STRUCTURED_MAX_TOKENS,
+        "max_tokens": FRAMEWORK_MAX_TOKENS if schema == 3 else STRUCTURED_MAX_TOKENS,
         "system": system,
         "messages": [{"role": "user", "content": prompt}],
         "output_config": {"format": {"type": "json_schema", "schema": SCHEMAS[schema][1]}},
@@ -297,7 +301,7 @@ def call_openrouter(
         raise AttemptFailed("no OpenRouter key on the Keys screen", key=True)
     body = {
         "model": model,
-        "max_tokens": STRUCTURED_MAX_TOKENS,
+        "max_tokens": FRAMEWORK_MAX_TOKENS if schema == 3 else STRUCTURED_MAX_TOKENS,
         "messages": [
             {"role": "system", "content": system},
             {"role": "user", "content": prompt},

@@ -55,6 +55,9 @@ from services.technique_cards.synthetic import build
 SPECS = Path(__file__).with_name("synthetic_specs.json")
 MAX_TOKENS = 8000  # gateway: at least 6000
 STRUCTURED_MAX_TOKENS = 16000  # gateway #SIW-lib-14: 8000 was cut off; with splitting, 16000
+# Framework cards (schema v3) are longer: sonnet's ZZ63 card passed 16000 with prompt v5
+# (ADR 0068 §11), so v3 gets 32000.
+FRAMEWORK_MAX_TOKENS = 32000
 # Long sources are split into time slices (gateway #SIW-lib-14/16): over 30 minutes of
 # transcript, 20-minute slices with 30 seconds of overlap, one case each, merged when scored.
 SPLIT_OVER_SECONDS = 1800
@@ -225,7 +228,7 @@ def write_structured(
             "data": data,
             "note": set_note,
             "system": STRUCTURED_SYSTEM,
-            "maxTokens": STRUCTURED_MAX_TOKENS,
+            "maxTokens": FRAMEWORK_MAX_TOKENS if schema == 3 else STRUCTURED_MAX_TOKENS,
             "responseSchema": structured_response_schema(schema),
             "cases": chosen,
         }
@@ -390,7 +393,7 @@ def main(argv: list[str] | None = None) -> int:
     rl.add_argument(
         "--framework",
         action="store_true",
-        help="card schema v3 (ADR 0068 slots), prompt v4, split long sources",
+        help="card schema v3 (ADR 0068 slots), framework prompt, split long sources",
     )
     sc = sub.add_parser("score")
     sc.add_argument("--report", type=Path, required=True)

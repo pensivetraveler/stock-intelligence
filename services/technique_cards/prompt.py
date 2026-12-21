@@ -83,10 +83,11 @@ Source:
 
 
 # --- v4: the strategy framework's slots (card schema v3, ADR 0068, 2026-12-20) ------------
-# v4 evaluated 2026-12-20 (ADR 0068 §8-9). v5 (2026-12-21) adds the several-methods line after
-# luna kept only the final method of ZZ63; not evaluated yet.
+# v4 evaluated 2026-12-20 (ADR 0068 §8-9). v5 (2026-12-21) added a several-methods line after
+# luna kept only the final method of ZZ63; it hurt other sources (ADR 0068 §11). v6
+# (2026-12-21) narrows it to separate complete setups; not evaluated yet.
 
-FRAMEWORK_PROMPT_VERSION = 5
+FRAMEWORK_PROMPT_VERSION = 6
 
 FRAMEWORK_INSTRUCTIONS = """Write the technique card for the source below as JSON matching the \
 schema. Each selection / entry / exit / stop-loss rule is one item of `conditions`, written in \
@@ -96,10 +97,13 @@ Rules:
 - Only rules the source states as part of this technique. Comparisons with other versions, \
 backtest variations, parameter sweeps and anecdotes are not rules. If you infer something the \
 source does not say, mark it basis "claude_inference".
-- When the source teaches more than one method or setup step by step, write the rules of each, \
-naming the method at the start of text ("A: ...", "W-bottom: ..."), even when the source later \
-tests, criticises or replaces it. Put the source's verdict on a method (it broke even, the \
-author prefers another) in inexpressible.
+- When the source teaches two or more separate setups, each complete with its own entry and \
+exit (method A, then method B, then the author's own), write the rules of each, naming the \
+setup at the start of text ("A: ...", "W-bottom: ..."), even when the source later tests, \
+criticises or replaces it, and put the source's verdict on it (it broke even, the author \
+prefers another) in inexpressible. Steps that build one method (rules or filters added one by \
+one, other numbers tried) are not separate setups: write that method once, with its final \
+rules and no name.
 - Rules stated as "no / never / only" are rules too: long only, no profit target, no stop, \
 skip a signal, do not trade when ... — write them as conditions (comparator "none" or "other" \
 when they have no comparison).
