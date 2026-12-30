@@ -282,6 +282,20 @@ uv run python -m services.collector.pull_records --host 192.168.0.113 --data-dir
   - 확인: `.venv/bin/python -m services.collector.launchd status`(`runs`·`last exit code`), 로그 `~/Library/Logs/siw/pull-records.log`. 설치 전 내용은 `print`로 본다.
   - 멈추기: `.venv/bin/python -m services.collector.launchd uninstall`(plist를 지운다). 미니PC가 꺼져 있으면 실행마다 종료 코드 1로 끝나고 이전 사본이 남는다.
 
+## 4c. 마감 뒤 후보 전체 1분봉 채우기 (ADR 0069)
+
+Mac에서 돈다. 4b로 받은 조건검색 기록과 수동 추가 종목을 읽어 그 세션 후보 전체의 04:00~20:00 ET 1분봉을 시장 데이터 저장소에 채운다. REST만 쓰고 실시간 연결은 열지 않는다.
+
+```bash
+cd ~/.local/share/siw/collector-app && .venv/bin/python -m services.collector.launchd install --job fill-candidates --data-dir /Users/kwlee/Programming/Projects-AI/stock_intelligence_workstation_codex_starter_v1_5/data --env-file /Users/kwlee/Programming/Projects-AI/stock_intelligence_workstation_codex_starter_v1_5/.env
+```
+
+- 매일 10:30(Mac 현지 시각)과 로그인 때 실행한다. 최근 5세션 가운데 끝나지 않은 세션만 처리한다.
+- 손으로 돌리기: 같은 폴더에서 `.venv/bin/python -m services.collector fill-candidates --date 2026-12-29 --data-dir … --env-file …`. 기간은 `--from-date`·`--to-date`.
+- 종료 코드: 0 모두 끝남, 1 실패·미시도가 남았거나 기록 사본이 세션 끝까지 오지 않음, 2 인자·설정 오류.
+- 결과: `data/candidate_bars.sqlite3`의 `candidate_bars`(종목일별 상태·봉 수·거래 없는 분·보강 시각)와 `candidate_sessions`(기록의 빈틈). 다른 프로그램은 읽기 전용으로 연다.
+- 확인·멈추기: `… launchd status --job fill-candidates`, `… launchd uninstall --job fill-candidates`. 로그 `~/Library/Logs/siw/fill-candidates.log`.
+
 ## 5. 실기기 확인표 (ADR 0045 미검증 항목)
 
 | 항목                                                                              | 결과                                                                                                                                                                                                                                                                                                                 | 날짜       |

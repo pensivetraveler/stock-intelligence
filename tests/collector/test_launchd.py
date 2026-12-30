@@ -8,7 +8,16 @@ from pathlib import Path
 
 import pytest
 
-from services.collector.launchd import LABEL, agent, install, main, status, uninstall
+from services.collector.launchd import (
+    FILL_LABEL,
+    LABEL,
+    agent,
+    fill_agent,
+    install,
+    main,
+    status,
+    uninstall,
+)
 
 
 def plist_for(tmp_path: Path) -> dict[str, object]:
@@ -97,3 +106,27 @@ def test_print_needs_a_deployment_and_an_absolute_data_dir(
     )
     assert main(["print", "--host", "h", "--repo", str(repo), "--data-dir", "/d"]) == 0
     assert "services.collector.pull_records" in capsys.readouterr().out
+
+
+def test_the_fill_agent_runs_daily_and_names_only_the_settings_file(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    plist = fill_agent(
+        tmp_path / "python", tmp_path, tmp_path / "data", env_file, (10, 30), tmp_path / "x.log"
+    )
+    assert plist["StartCalendarInterval"] == {"Hour": 10, "Minute": 30}
+    assert plist["ProgramArguments"][2:] == [
+        "-m",
+        "services.collector",
+        "fill-candidates",
+        "--data-dir",
+        str(tmp_path / "data"),
+        "--env-file",
+        str(env_file),
+    ]
+    assert "EnvironmentVariables" not in plist and "StartInterval" not in plist
+
+    path, launchctl = tmp_path / f"{FILL_LABEL}.plist", FakeLaunchctl()
+    assert install(plist, path=path, log=tmp_path / "x.log", launchctl=launchctl) == []
+    assert all(LABEL not in part for call in launchctl.calls for part in call)
+    assert uninstall(path=path, launchctl=launchctl, label=FILL_LABEL) == []
+    assert launchctl.calls[-1][1].endswith(FILL_LABEL)
