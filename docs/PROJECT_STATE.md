@@ -4053,3 +4053,13 @@
 - **v6 결과(필드, v3 정답):** sonnet 0.836, argon 0.705, luna 0.639. 잘림 0, 비용 $2.33.
 - **시험:** `tests/technique_cards` 통과, ruff·mypy 통과.
 - **남은 것:** 숫자 반올림(argon)·기간 빠진 규칙(luna xaQb) 대응, 기본값 v3 전환 여부, 상주 앱 재배포.
+
+## 2026-12-31 마감 뒤 후보 전체 1분봉 채우기 (ADR 0069)
+
+- **요청:** `[요청 #SIW-main-4]`(continuum), 사용자 "소급 포함 진행"(12-31).
+- **한 일:**
+  - `python -m services.collector fill-candidates`: 끝난 세션의 후보 전체(장중 탈락·수동 추가 포함)의 04:00~20:00 ET `alpaca-sip` 1분봉을 기존 저장소에 채운다. 코드는 `services/collector/candidate_bars.py`.
+  - 종목일별 결과 원장 `SIW_DATA_DIR/candidate_bars.sqlite3`.
+  - `services.collector.launchd --job fill-candidates`: Mac에서 매일 10:30과 로그인 때 실행.
+- **시험:** `tests/collector/test_candidate_bars.py`, `test_launchd.py`. 실제 실행은 2026-12-29 후보 59종목 모두 `filled`(95초).
+- **남은 것:** 배포본 갱신과 LaunchAgent 설치(병합 뒤), 2026-12-30 세션.

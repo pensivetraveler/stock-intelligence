@@ -25,6 +25,7 @@ def _parser() -> argparse.ArgumentParser:
             "export-condition",
             "watch-halts",
             "export-halts",
+            "fill-candidates",
         ),
     )
     parser.add_argument("--config", type=Path)
@@ -39,7 +40,18 @@ def _parser() -> argparse.ArgumentParser:
     watch = parser.add_argument_group("watch-condition / export-condition (ADR 0051)")
     watch.add_argument("--name", help=f"a connected Kiwoom condition (default {WATCHED})")
     watch.add_argument(
-        "--date", type=date.fromisoformat, help="export: a New York session date, YYYY-MM-DD"
+        "--date",
+        type=date.fromisoformat,
+        help="export, fill-candidates: a New York session date, YYYY-MM-DD",
+    )
+    fill = parser.add_argument_group("fill-candidates (ADR 0069)")
+    fill.add_argument(
+        "--sessions", type=int, default=5, help="the latest N closed sessions (default 5)"
+    )
+    fill.add_argument("--from-date", type=date.fromisoformat, help="with --to-date: a range")
+    fill.add_argument("--to-date", type=date.fromisoformat)
+    fill.add_argument(
+        "--env-file", type=Path, help="read settings from this file (variables already set win)"
     )
     return parser
 
@@ -271,6 +283,101 @@ def _export_halts(args: argparse.Namespace) -> int:
     return 0
 
 
+def _fill_candidates(args: argparse.Namespace) -> int:
+    """Fill the 1m bars of closed sessions' candidates and record each outcome (ADR 0069)."""
+    from services.collector.candidate_bars import (
+        LEDGER_FILE,
+        SETTLE_MINUTES,
+        SOURCE_ID,
+        CandidateBarsLedger,
+        InstrumentNames,
+        fill_session,
+    )
+    from services.market_data.calendar import UsEquityCalendar
+    from services.market_data.locations import market_data_dir
+    from services.market_data.provider import ProviderAuthError
+    from services.market_data.selection import ProviderConfigError, provider_from_env
+    from services.market_data.storage import LocalMarketDataStore
+    from services.screening.structure.sessions import closed_sessions
+
+    if args.env_file is not None:
+        from dotenv import load_dotenv
+
+        if not args.env_file.is_file():
+            _error("invalid_config", "--env-file was not found")
+            return 2
+        load_dotenv(args.env_file, override=False)
+    data_dir = _data_dir(args)
+    if data_dir is None:
+        _error("invalid_config", "fill-candidates requires --data-dir or SIW_DATA_DIR")
+        return 2
+    # Registered keys and the market store are found through the same setting.
+    os.environ["SIW_DATA_DIR"] = str(data_dir)
+
+    def clock() -> datetime:
+        return datetime.now(timezone.utc)
+
+    calendar = UsEquityCalendar("XNAS")
+    settled_by = clock() - timedelta(minutes=SETTLE_MINUTES)
+    first, last = args.from_date or args.date, args.to_date or args.date
+    if (first is None) != (last is None) or (args.date and (args.from_date or args.to_date)):
+        _error("invalid_arguments", "give --date, or both --from-date and --to-date")
+        return 2
+    if first is None:
+        if args.sessions < 1:
+            _error("invalid_arguments", "--sessions is at least 1")
+            return 2
+        windows = closed_sessions(calendar, settled_by, args.sessions)
+    else:
+        days = [first + timedelta(days=n) for n in range((last - first).days + 1)]
+        found = [calendar.window_for_date(day) for day in days]
+        windows = [w for w in found if w is not None and w.post_close_utc <= settled_by]
+        if not windows:
+            _error("invalid_arguments", "no closed US session in that range")
+            return 2
+    try:
+        provider = provider_from_env()
+    except ProviderConfigError as exc:
+        _error("invalid_config", str(exc))
+        return 2
+    if provider.source_id != SOURCE_ID:
+        _error("invalid_config", f"the source is {provider.source_id}, not {SOURCE_ID}")
+        return 2
+
+    stop = stop_on_signals()
+    ok = True
+    ledger = CandidateBarsLedger(data_dir / LEDGER_FILE, clock)
+    try:
+        names = InstrumentNames(data_dir)
+        with LocalMarketDataStore(market_data_dir(data_dir) or data_dir) as market:
+            for window in windows:
+                if stop.is_set():
+                    break
+                if ledger.finished(window.session_date):
+                    continue
+                summary = fill_session(
+                    data_dir,
+                    window,
+                    args.name or WATCHED,
+                    ledger=ledger,
+                    names=names,
+                    market=market,
+                    provider=provider,
+                    clock=clock,
+                    stop=stop,
+                )
+                finished = ledger.finished(window.session_date)
+                ok = ok and finished
+                _print({**summary, "finished": finished, "service": "collector"})
+    except ProviderAuthError as exc:
+        _error("provider_auth_failed", str(exc))
+        return 1
+    finally:
+        ledger.close()
+    _print({"service": "collector", "sessions": len(windows), "status": "ok" if ok else "partial"})
+    return 0 if ok and not stop.is_set() else 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.command == "doctor":
@@ -285,4 +392,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _watch_halts(args)
     if args.command == "export-halts":
         return _export_halts(args)
+    if args.command == "fill-candidates":
+        return _fill_candidates(args)
     return _run(args.config)
