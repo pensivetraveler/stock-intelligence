@@ -30,7 +30,8 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Literal
 
-from services.market_data.provider import BarsQuery, InvalidBarsQueryError
+from services.market_data.calendar import UsEquityCalendar
+from services.market_data.provider import BarsQuery, InvalidBarsQueryError, MarketDataError
 from services.screening.halts import HaltRead, HaltSpan, ended_by_trades
 
 CHECK_VERSION = "flow-watch-2"
@@ -150,10 +151,37 @@ class Evaluation:
         return self.state == "eligible"
 
 
-def settled_halts(halt_read: HaltRead, bars: Sequence[Mapping[str, Any]]) -> HaltRead:
-    """`halt_read` with the halts whose resume was missed ended by the first traded bar."""
-    traded = [_parse(str(b["interval_start_utc"])) for b in bars if Decimal(str(b["volume"])) > 0]
-    return replace(halt_read, spans=ended_by_trades(halt_read.spans, traded))
+#: `(start, end) -> 1m bars` of one symbol.
+ReadBars = Callable[[datetime, datetime], Sequence[Mapping[str, Any]]]
+
+
+def settled_halts(
+    halt_read: HaltRead, bars: Sequence[Mapping[str, Any]], window: Any, read_bars: ReadBars
+) -> HaltRead:
+    """`halt_read` with the halts whose resume was missed ended by the first traded bar.
+
+    `bars` are the session's. For a halt carried in from an earlier day the previous
+    session's bars are read too: a symbol that traded then was no longer halted (VAI,
+    halted 2026-12-08 with the resume missed, traded every day after).
+    """
+    low = window.pre_open_utc
+    seen = list(bars)
+    if any(span.unheard_from is not None and span.start_utc < low for span in halt_read.spans):
+        previous = _previous_window(window)
+        if previous is not None:
+            seen += read_bars(previous.pre_open_utc, previous.post_close_utc)
+    traded = [_parse(str(b["interval_start_utc"])) for b in seen if Decimal(str(b["volume"])) > 0]
+    spans = ended_by_trades(halt_read.spans, traded)
+    return replace(halt_read, spans=[s for s in spans if s.end_utc is None or s.end_utc > low])
+
+
+def _previous_window(window: Any) -> Any:
+    calendar = UsEquityCalendar("XNAS")
+    for back in range(1, 8):
+        found = calendar.window_for_date(window.session_date - timedelta(days=back))
+        if found is not None:
+            return found
+    return None
 
 
 def minutes_from_bars(
@@ -452,7 +480,21 @@ def flow_check(
             key: coverage.get(key)
             for key in ("source_id", "source_feed_scope", "adjustment", "dataset_revision")
         }
-    halt_read = settled_halts(halt_read, bars)
+
+    def read_bars(start: datetime, until: datetime) -> Sequence[Mapping[str, Any]]:
+        try:
+            found: Sequence[Mapping[str, Any]] = get_bars(
+                BarsQuery(instrument_id, "1m", start, until)
+            ).bars
+            return found
+        except MarketDataError as exc:
+            warnings.append(
+                "전날부터 이어진 halt가 이미 끝났는지 확인하지 못했다"
+                f"(직전 세션 1분봉: {str(exc)[:120]}): 첫 체결 전까지 halt로 둔다."
+            )
+            return ()
+
+    halt_read = settled_halts(halt_read, bars, window, read_bars)
     minutes = [
         m for m in minutes_from_bars(bars, missing, halt_read.spans, end) if m.end_utc <= end
     ]

@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from services.market_data.provider import BarsQuery, BarsResult
+from services.market_data.provider import BarsQuery, BarsResult, ProviderUnavailableError
 from services.screening.flow_watch import (
     Minute,
     evaluate,
@@ -296,11 +296,20 @@ def test_flow_check_ends_a_halt_whose_resume_was_missed_at_the_first_trade() -> 
     open_ = WINDOW.regular_open_utc
     shift = open_ - START
 
+    previous: list[dict[str, Any]] = []
+    asked: list[BarsQuery] = []
+
     def get_bars(query: BarsQuery) -> BarsResult:
+        asked.append(query)
+        if query.start_utc < WINDOW.pre_open_utc:
+            if previous_fails:
+                raise ProviderUnavailableError("down")
+            return BarsResult(tuple(previous), {"missing_intervals": []})
         moved = [replace(m, start_utc=m.start_utc + shift) for m in minutes]
         return BarsResult(tuple(_bars(moved)), {"missing_intervals": _missing(moved)})
 
-    began = open_ - timedelta(hours=15)
+    previous_fails = False
+    began = WINDOW.pre_open_utc - timedelta(days=3, hours=10)  # Friday, before the weekend
     now = open_ + timedelta(minutes=len(minutes), seconds=30)
 
     def judged(unheard_from: datetime | None) -> dict[str, Any]:
@@ -310,8 +319,11 @@ def test_flow_check_ends_a_halt_whose_resume_was_missed_at_the_first_trade() -> 
         document: dict[str, Any] = result["result"]
         return document
 
-    # Heard until 14 hours before the open: the first bar (minute 5) shows it had ended.
-    missed = judged(open_ - timedelta(hours=14))
+    # Nothing traded after the halt on the previous session: the first bar (minute 5) of this
+    # one shows that it had ended.
+    unheard = began + timedelta(hours=1)
+    missed = judged(unheard)
+    assert [q.start_utc < WINDOW.pre_open_utc for q in asked] == [False, True]
     first_bar_end = (open_ + timedelta(minutes=6)).isoformat().replace("+00:00", "Z")
     assert missed["halts"]["spans"][0]["end_utc"][:16] == first_bar_end[:16]
     assert [change["state"] for change in missed["changes"]] == [
@@ -319,8 +331,18 @@ def test_flow_check_ends_a_halt_whose_resume_was_missed_at_the_first_trade() -> 
         "warming_up",
         "eligible",
     ]
-    # Still listened to: trades do not end it.
-    assert judged(None)["halted_now"]
+    # Trades later in the previous session: it had ended before this session began.
+    traded = replace(mover(0), start_utc=unheard + timedelta(minutes=30))
+    previous.extend(_bars([traded]))
+    ended = judged(unheard)
+    assert ended["halts"]["spans"] == []
+    assert "halted" not in [change["state"] for change in ended["changes"]]
+    # Those bars cannot be read: halted until the first trade, as without them.
+    previous_fails = True
+    assert judged(unheard)["changes"] == missed["changes"]
+    # Still listened to: trades do not end it, and no other session is read.
+    asked.clear()
+    assert judged(None)["halted_now"] and len(asked) == 1
 
 
 def test_flow_route_judges_every_candidate_and_validates(
