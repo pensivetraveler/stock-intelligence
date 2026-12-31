@@ -22,7 +22,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from services.market_data.provider import SETTLED_MISSING_REASONS, BarsQuery, BarsResult
@@ -168,3 +168,56 @@ class SettledBarsMemo:
         coverage["observed_interval_count"] = len(bars)
         coverage["joined_from_settled_head"] = head.until.isoformat().replace("+00:00", "Z")
         return BarsResult(tuple(bars), coverage)
+
+
+class OvernightMemo:
+    """Overnight-session 1m bars for the flow watch (ADR 0057 §3), kept once settled.
+
+    The overnight session ends at 04:00 New York, before the day's session, so after the
+    finality delay its minutes no longer change: each candidate's overnight result is
+    then kept for the day instead of being fetched again every minute. A result that
+    still holds a minute that is not final, or a gap that is not settled, is not kept.
+    """
+
+    def __init__(self) -> None:
+        self._kept: dict[tuple[str, str, date], BarsResult] = {}
+        self._lock = threading.Lock()
+
+    def reader(
+        self, adapter: Any, chart_source_id: str | None
+    ) -> Callable[[str, date], BarsResult] | None:
+        """A reader of `adapter`'s overnight minutes in its own feed, or None when the
+        adapter cannot serve them or its feed is not the one the session bars come from."""
+        if adapter is None or not hasattr(adapter, "get_overnight_bars"):
+            return None
+        source_id = getattr(adapter, "source_id", None)
+        if source_id is None or source_id != chart_source_id:
+            return None
+        feed = adapter.config.feed
+
+        def read(instrument_id: str, session_date: date) -> BarsResult:
+            key = (source_id, instrument_id, session_date)
+            with self._lock:
+                kept = self._kept.get(key)
+            if kept is not None:
+                return kept
+            result: BarsResult = adapter.get_overnight_bars(
+                instrument_id, "1m", session_date, session_date, feed=feed
+            )
+            if _settled(result):
+                with self._lock:
+                    self._kept[key] = result
+                    days = sorted({day for _, _, day in self._kept})
+                    for old in days[:-MAX_SESSIONS]:
+                        for item in [k for k in self._kept if k[2] == old]:
+                            del self._kept[item]
+            return result
+
+        return read
+
+
+def _settled(result: BarsResult) -> bool:
+    return all(bool(bar.get("is_final", False)) for bar in result.bars) and all(
+        gap.get("reason") in SETTLED_MISSING_REASONS
+        for gap in result.coverage.get("missing_intervals", [])
+    )

@@ -33,6 +33,7 @@ Until now:
 
 - **Where the bars come from:** day-market bars come only from Alpaca `feed=boats`, through the new `GET /v1/market/overnight-bars?instrument_id=&timeframe=&from_date=&to_date=`. It covers at most 14 session dates per call.
 - **Labels:** each bar has `session: overnight`, `source_id`/`source_feed_scope` `alpaca-boats` and dataset revision `alpaca-boats-raw-r1`.
+- **SIP overnight minutes (2026-12-31, ADR 0057 §3):** `get_overnight_bars(..., feed="sip")` reads the same window from the adapter's own feed. Those bars keep `session: overnight` but carry the SIP labels (`alpaca-sip`, `alpaca-sip-raw-r1`). Only the stage 3 flow watch uses them; `/v1/market/overnight-bars` still serves BOATS. On the same days BOATS held 1-4% of the SIP overnight volume.
 - **Never mixed:** day-market bars are never stored in the SIP cache or merged into `/v1/market/bars`. The pre, regular and post sessions, their coverage, daily bars, weekly bars and backtests do not change. Mixing would join two venues' prints under one source label.
 - **Bar sizes:** `1m`, or `Nm` buckets counted from the session's 20:00 start (the last bucket ends at 04:00), built from the 1-minute bars of that response. Daily bars do not include the day market.
 - **Coverage:** one entry for every expected bucket. Buckets without trades are listed as missing, with `provider_no_bar` once final and `not_yet_final` before that. The day market trades thinly, so most minutes have no bar.

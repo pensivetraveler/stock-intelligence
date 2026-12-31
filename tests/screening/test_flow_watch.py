@@ -445,3 +445,136 @@ def test_timeline_is_evaluate_at_every_minute() -> None:
     assert timeline(marked, halts) == [
         evaluate(marked, index, halts) for index in range(len(marked))
     ]
+
+
+def _feed(start: datetime, count: int, session: str, source: str = "alpaca-sip") -> BarsResult:
+    """`count` liquid minutes from `start`, a mover every sixth, labelled as `source`."""
+    bars = []
+    for i in range(count):
+        m = (mover if i % 6 == 0 else flat)(0)
+        bars.append(
+            {
+                "interval_start_utc": (start + timedelta(minutes=i))
+                .isoformat()
+                .replace("+00:00", "Z"),
+                "open": str(m.open),
+                "high": str(m.high),
+                "low": str(m.low),
+                "close": str(m.close),
+                "volume": str(m.volume),
+                "volume_unit": "shares",
+                "is_final": True,
+                "session": session,
+            }
+        )
+    coverage = {
+        "source_id": source,
+        "source_feed_scope": source,
+        "adjustment": "raw",
+        "dataset_revision": f"{source}-raw-r1",
+        "missing_intervals": [],
+    }
+    return BarsResult(tuple(bars), coverage)
+
+
+def _session_bars(query: BarsQuery) -> BarsResult:
+    count = int((query.end_utc - query.start_utc).total_seconds() // 60)
+    return _feed(query.start_utc, count, "pre")
+
+
+def test_overnight_minutes_start_the_grid_at_20_00_the_evening_before() -> None:
+    open_ = WINDOW.pre_open_utc
+    night_start = open_ - timedelta(hours=8)
+    asked: list[Any] = []
+
+    def read_overnight(instrument_id: str, day: Any) -> BarsResult:
+        asked.append((instrument_id, day))
+        return _feed(night_start, 480, "overnight")
+
+    now = open_ + timedelta(minutes=2, seconds=30)
+    outcome = flow_check(
+        "us.xnas.test",
+        WINDOW,
+        now,
+        _session_bars,
+        HaltRead(False),
+        "not_implemented",
+        read_overnight=read_overnight,
+    )
+    result = outcome["result"]
+    assert asked == [("us.xnas.test", WINDOW.session_date)]
+    # Two minutes into the premarket the windows are already full of overnight minutes.
+    assert result["state"] == "eligible" and result["evaluated_minutes"] == 482
+    assert (
+        result["changes"][0]["at_utc"]
+        == (night_start + timedelta(minutes=1)).isoformat()[:19] + "Z"
+    )
+    sessions = [m["session"] for m in result["volatility"]["minutes"]]
+    assert sessions[:18] == ["overnight"] * 18 and sessions[-2:] == ["pre", "pre"]
+    assert result["rules"]["overnight"]["included"] is True
+    assert outcome["sources"]["overnight_bars"]["source_id"] == "alpaca-sip"
+
+
+def test_overnight_minutes_are_judged_before_the_premarket_opens() -> None:
+    open_ = WINDOW.pre_open_utc
+    night_start = open_ - timedelta(hours=8)
+    session_asked: list[BarsQuery] = []
+
+    def get_bars(query: BarsQuery) -> BarsResult:
+        session_asked.append(query)
+        return _session_bars(query)
+
+    now = night_start + timedelta(minutes=30, seconds=30)
+    outcome = flow_check(
+        "us.xnas.test",
+        WINDOW,
+        now,
+        get_bars,
+        HaltRead(False),
+        "not_implemented",
+        read_overnight=lambda _i, _d: _feed(night_start, 480, "overnight"),
+    )
+    # Minutes after the evaluated one are in the overnight result but never read.
+    assert outcome["result"]["evaluated_minutes"] == 30
+    assert outcome["result"]["state"] == "eligible" and session_asked == []
+
+
+def test_overnight_minutes_from_another_source_are_not_joined() -> None:
+    open_ = WINDOW.pre_open_utc
+    outcome = flow_check(
+        "us.xnas.test",
+        WINDOW,
+        open_ + timedelta(minutes=2, seconds=30),
+        _session_bars,
+        HaltRead(False),
+        "not_implemented",
+        read_overnight=lambda _i, _d: _feed(open_ - timedelta(hours=8), 480, "overnight", "x"),
+    )
+    result = outcome["result"]
+    assert result["state"] == "warming_up" and result["evaluated_minutes"] == 2
+    assert result["rules"]["overnight"] == {
+        "included": False,
+        "reason": "overnight source differs",
+    }
+    assert any("야간 1분봉 출처" in w for w in outcome["warnings"])
+    assert "overnight_bars" not in outcome["sources"]
+
+
+def test_a_failed_overnight_read_falls_back_to_the_premarket_open() -> None:
+    open_ = WINDOW.pre_open_utc
+
+    def broken(_instrument_id: str, _day: Any) -> BarsResult:
+        raise ProviderUnavailableError("Alpaca did not answer in time")
+
+    outcome = flow_check(
+        "us.xnas.test",
+        WINDOW,
+        open_ + timedelta(minutes=30, seconds=30),
+        _session_bars,
+        HaltRead(False),
+        "not_implemented",
+        read_overnight=broken,
+    )
+    assert outcome["status"] == "ok" and outcome["result"]["evaluated_minutes"] == 30
+    assert outcome["result"]["rules"]["overnight"]["reason"] == "overnight read failed"
+    assert any("야간 1분봉을 읽지 못해" in w for w in outcome["warnings"])

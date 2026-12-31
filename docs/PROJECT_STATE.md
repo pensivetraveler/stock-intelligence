@@ -4070,3 +4070,11 @@
 - 코드: `services/screening/halts.py`(`spans_from_listens`, `ended_by_trades`), `services/screening/flow_watch.py`(`settled_halts`), `services/screening/flow_simulator.py`.
 - 실제 기록으로 전후 비교(읽기만): 후보 1,084종목일 중 9종목일의 상태가 바뀌고, 3건은 처음 통과하는 시각이 늦어진다.
 - 상주 API(8765)는 배포본을 갱신해야 새 계산을 쓴다. 기록기(`watch-halts`)는 바뀌지 않아 미니PC 갱신은 필요 없다.
+
+## 2026-12-31 3단계에 야간 세션 포함 (ADR 0057 §3, mondash 691)
+
+- 사용자 "3단계에 넣어". 3단계 판정 격자를 그날에 속한 야간 세션 시작(전날 20:00 ET)부터 만든다. 야간 분은 Alpaca SIP 1분봉(`feed=sip`)이고, 세션 1분봉과 출처가 같을 때만 붙인다. 다르거나 읽기에 실패하면 04:00부터 판정하고 경고한다. 근거·효과·확인 못 한 것은 [ADR 0057](decisions/0057-selection-flow-seven-stages.md)의 "야간 세션 포함 구현".
+- BOATS(ADR 0030)는 SIP 야간 거래량의 1–4%뿐이어서 쓰지 않았다(PMAX 12-16, ZTG 12-17, AMOD 12-15).
+- 코드: `services/market_data/alpaca.py`(`get_overnight_bars`의 `feed`), `services/screening/flow_watch.py`(`flow-watch-3`, 규칙 `adr-0057-stage3-2`), `services/screening/flow_bars.py`(`OvernightMemo`), `services/api/screening_flow_routes.py`, `services/api/screening_script_routes.py`, `services/api/main.py`.
+- 조건 시뮬레이터와 3단계 검수는 바꾸지 않았다(후보 1분봉 사본이 04:00–20:00뿐).
+- 상주 API(8765)는 배포본을 갱신해야 새 판정을 쓴다.

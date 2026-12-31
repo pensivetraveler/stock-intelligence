@@ -30,11 +30,17 @@ from fastapi.responses import JSONResponse
 from packages.contracts.validator import validate_document
 from services.api.journal_routes import ErrorResponse
 from services.backtest.data import GetBars
+from services.credentials.store import SecretStorageError
 from services.market_data.calendar import NEW_YORK, SessionWindow, UsEquityCalendar
 from services.market_data.provider import MarketDataError
 from services.screening.candidates import read_condition, utc_text
-from services.screening.flow_bars import SettledBarsMemo
-from services.screening.flow_watch import CHECK_VERSION, RULES_VERSION, flow_check
+from services.screening.flow_bars import OvernightMemo, SettledBarsMemo
+from services.screening.flow_watch import (
+    CHECK_VERSION,
+    RULES_VERSION,
+    ReadOvernight,
+    flow_check,
+)
 from services.screening.halts import HaltRead, recorded_halts_in
 from services.screening.material import (
     RULES_VERSION as STAGE2_RULES_VERSION,
@@ -71,11 +77,24 @@ def register_screening_flow_routes(
     clock: Callable[[], datetime],
     halts: GetHalts | None = None,
     stage2: GetStage2 = stage2_by_symbol,
+    overnight: Callable[[], Any] | None = None,
+    chart_source: Callable[[], str | None] | None = None,
 ) -> None:
+    """`overnight` gives the Alpaca adapter whose overnight minutes start the stage 3
+    grid, used only when its feed is the one `chart_source` names (ADR 0057 §3)."""
     calendar = UsEquityCalendar("XNAS")
     # The settled head of each candidate's session bars, so each minute's call fetches only
     # the unsettled tail (mondash -187; see services/screening/flow_bars.py).
     memo = SettledBarsMemo()
+    night = OvernightMemo()
+
+    def overnight_reader() -> ReadOvernight | None:
+        if overnight is None or chart_source is None:
+            return None
+        try:
+            return night.reader(overnight(), chart_source())
+        except (SecretStorageError, MarketDataError):
+            return None
 
     def session_window(requested: date | None) -> SessionWindow | None:
         if requested is not None:
@@ -113,6 +132,7 @@ def register_screening_flow_routes(
         # pulled from the mini PC that holds the session (ADR 0059 §2).
         read_halts = halts or recorded_halts_in(root)
         verdicts = stage2(screening, window.session_date)
+        read_overnight = overnight_reader()
 
         def judge(symbol: str) -> dict[str, Any]:
             row: dict[str, Any] = {"symbol": symbol, "instrument_id": None}
@@ -152,6 +172,7 @@ def register_screening_flow_routes(
                     read_halts(symbol, window, now),
                     flow_stage2(verdict),
                     stage2_detail=verdict,
+                    read_overnight=read_overnight,
                 )
             except MarketDataError as exc:
                 outcome = {

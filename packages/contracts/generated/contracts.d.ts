@@ -228,7 +228,7 @@ export interface PriceBar {
   volume: NonNegativeDecimalString;
   volume_unit: "shares" | "provider_units";
   /**
-   * overnight: the US day market (Blue Ocean ATS, 20:00-04:00 New York time before the trading day it belongs to), served apart from the other sessions (ADR 0030).
+   * overnight: the US day market (20:00-04:00 New York time before the trading day it belongs to), served apart from the other sessions: Blue Ocean ATS via BOATS (ADR 0030), or every venue via SIP for the stage 3 flow watch (ADR 0057).
    */
   session:
     "pre" | "regular" | "post" | "overnight" | "all_day" | "closed" | "unknown";
