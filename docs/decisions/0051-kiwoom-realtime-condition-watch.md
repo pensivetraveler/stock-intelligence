@@ -86,11 +86,20 @@ The collector's own store (`data/screeners/kiwoom_condition_watch.sqlite3`, open
 - **100-ticker limit:** the largest list a subscription answered had 68 tickers, so the limit was never reached. Check on 2026-12-02 (mini-PC records, 11-30 to 12-02 14:31Z): the largest starting list was 78 tickers, still under 100, and field `907` was `2` in all 3,154 entry and leave events.
 - **Resending after a reconnect:** not needed, since every reconnect opens a new subscription and records its fresh list.
 
+## Record check on 2026-12-31 (read-only)
+
+Mini-PC records (copy pulled 2026-12-31 09:14Z, opened `mode=ro`) and read-only Kiwoom queries (usa20590, usa06011, rankings; no orders, no one-off search).
+
+- **No premarket entries since 12-07:** enter events between 09:00Z and 14:30Z were 220 to 353 a day from 11-30 to 12-04. Then 12-07 had one (LABT, a reverse split), 12-08 one (RITR 12:36Z), and every session from 12-09 to 12-30 none. Each day's first enter since then is at 14:30:00 to 14:30:04Z, the regular open. 12-31 had none up to 09:14Z. Regular-session entries (14:30 to 21:00Z: 114 to 299 a day from 12-07, 99 on the 12-24 half day; 136 to 236 before 12-07) and after-hours entries continue as before.
+- **Not a recorder fault:** the first watch of each day still opens one minute after 04:00 ET (12-31: 09:01Z). The condition itself returns nothing. In the premarket, Kiwoom's daily row for today keeps open, high and low at the previous close while price and volume move, so R and S are 0%. Details and examples: [ADR 0055](0055-intraday-momentum-candidates.md) "키움 일봉 장전 시가·고가·저가 멈춤 (12-31)".
+- **Business day:** night/day-market bars (20:00 to 04:00 ET) now carry the next business date, not the previous one as on 11-28. This came before 12-07; it is not shown to be the cause.
+
 ## Not verified
 
 - what `907` means (it is always `2`; see above);
 - whether the 100-ticker limit applies to the realtime list (largest list so far: 78, mini-PC 2026-12-01);
 - whether a subscription can turn silent at a moment not yet seen; the 30-minute renewal bounds it, and the records so far show no such silence after 11-05.
+- why Kiwoom's premarket daily open/high/low have stayed at the previous close since 12-07, and when it ends (Kiwoom not asked).
 
 ## Revisit when
 
@@ -98,3 +107,4 @@ The collector's own store (`data/screeners/kiwoom_condition_watch.sqlite3`, open
 - the one-off runs of the Research app end the collector's connection too often: a second connection closes the first, so they must then share the collector's connection or pause it;
 - records show changes in `differs_from_previous` often enough that 30 minutes is too long, or never, so it can be longer;
 - the user wants other conditions watched, a screen in the app, or the record used by a strategy.
+- premarket entries (09:00 to 14:30Z) appear again, or Kiwoom answers about the premarket daily row.
