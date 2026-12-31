@@ -38,10 +38,10 @@ from pathlib import Path
 from typing import Any
 
 from services.screening import flow_watch
-from services.screening.flow_watch import Minute, minutes_from_bars, tick_size
+from services.screening.flow_watch import Minute, minutes_from_bars, settled_halts, tick_size
 from services.screening.halts import HaltRead, HaltSpan
 
-SIMULATOR_VERSION = "flow-simulator-1"
+SIMULATOR_VERSION = "flow-simulator-2"
 CONDITION_NAME = "SIW_당일급등주"
 #: The most rule sets one run may compare (the product of the value lists).
 MAX_RULE_SETS = 400
@@ -378,7 +378,7 @@ def load_candidates(
         except Exception as exc:  # noqa: BLE001 - one symbol's failure is reported, not fatal
             out.append(Candidate(item.symbol, first_seen, (), skipped=f"bars: {str(exc)[:160]}"))
             continue
-        halt_read = read_halts(item.symbol, window, end)
+        halt_read = settled_halts(read_halts(item.symbol, window, end), bars)
         minutes = tuple(
             m for m in minutes_from_bars(bars, missing, halt_read.spans, end) if m.end_utc <= end
         )

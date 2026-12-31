@@ -3,6 +3,7 @@ the $1 tick boundary, window edges, re-entry and no look-ahead. No test reaches 
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
@@ -288,6 +289,38 @@ def test_flow_check_reads_closed_minutes_from_the_premarket_open() -> None:
     assert any("halt" in w for w in outcome["warnings"])
     early = flow_check("us.xnas.test", WINDOW, open_, get_bars, HaltRead(False), "not_implemented")
     assert early["result"]["state"] == "warming_up" and len(asked) == 1
+
+
+def test_flow_check_ends_a_halt_whose_resume_was_missed_at_the_first_trade() -> None:
+    minutes = session("eeeee" + BASE)
+    open_ = WINDOW.regular_open_utc
+    shift = open_ - START
+
+    def get_bars(query: BarsQuery) -> BarsResult:
+        moved = [replace(m, start_utc=m.start_utc + shift) for m in minutes]
+        return BarsResult(tuple(_bars(moved)), {"missing_intervals": _missing(moved)})
+
+    began = open_ - timedelta(hours=15)
+    now = open_ + timedelta(minutes=len(minutes), seconds=30)
+
+    def judged(unheard_from: datetime | None) -> dict[str, Any]:
+        halt = HaltSpan(began, None, "2", unheard_from=unheard_from)
+        read = HaltRead(True, [halt], "test")
+        result = flow_check("us.xnas.test", WINDOW, now, get_bars, read, "not_implemented")
+        document: dict[str, Any] = result["result"]
+        return document
+
+    # Heard until 14 hours before the open: the first bar (minute 5) shows it had ended.
+    missed = judged(open_ - timedelta(hours=14))
+    first_bar_end = (open_ + timedelta(minutes=6)).isoformat().replace("+00:00", "Z")
+    assert missed["halts"]["spans"][0]["end_utc"][:16] == first_bar_end[:16]
+    assert [change["state"] for change in missed["changes"]] == [
+        "halted",
+        "warming_up",
+        "eligible",
+    ]
+    # Still listened to: trades do not end it.
+    assert judged(None)["halted_now"]
 
 
 def test_flow_route_judges_every_candidate_and_validates(

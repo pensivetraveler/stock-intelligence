@@ -25,15 +25,15 @@ momentum check: the canonical bar carries no VWAP.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Literal
 
 from services.market_data.provider import BarsQuery, InvalidBarsQueryError
-from services.screening.halts import HaltRead, HaltSpan
+from services.screening.halts import HaltRead, HaltSpan, ended_by_trades
 
-CHECK_VERSION = "flow-watch-1"
+CHECK_VERSION = "flow-watch-2"
 RULES_VERSION = "adr-0057-stage3-1"
 LABEL = "실시간 수급(3단계)"
 DOLLAR_VOLUME_METHOD = "(high + low + close) / 3 * volume per 1m bar"
@@ -148,6 +148,12 @@ class Evaluation:
     @property
     def eligible(self) -> bool:
         return self.state == "eligible"
+
+
+def settled_halts(halt_read: HaltRead, bars: Sequence[Mapping[str, Any]]) -> HaltRead:
+    """`halt_read` with the halts whose resume was missed ended by the first traded bar."""
+    traded = [_parse(str(b["interval_start_utc"])) for b in bars if Decimal(str(b["volume"])) > 0]
+    return replace(halt_read, spans=ended_by_trades(halt_read.spans, traded))
 
 
 def minutes_from_bars(
@@ -446,6 +452,7 @@ def flow_check(
             key: coverage.get(key)
             for key in ("source_id", "source_feed_scope", "adjustment", "dataset_revision")
         }
+    halt_read = settled_halts(halt_read, bars)
     minutes = [
         m for m in minutes_from_bars(bars, missing, halt_read.spans, end) if m.end_utc <= end
     ]
