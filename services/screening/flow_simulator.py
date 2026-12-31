@@ -34,14 +34,15 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, fields
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from services.screening import flow_watch
-from services.screening.flow_watch import Minute, minutes_from_bars, tick_size
+from services.screening.flow_watch import Minute, minutes_from_bars, settled_halts, tick_size
 from services.screening.halts import HaltRead, HaltSpan
 
-SIMULATOR_VERSION = "flow-simulator-1"
+SIMULATOR_VERSION = "flow-simulator-2"
 CONDITION_NAME = "SIW_당일급등주"
 #: The most rule sets one run may compare (the product of the value lists).
 MAX_RULE_SETS = 400
@@ -344,6 +345,12 @@ FindInstrument = Callable[[str], str | None]
 GetHalts = Callable[[str, Any, datetime], HaltRead]
 
 
+def _only_bars(
+    fetch_bars: FetchBars, instrument: str, start: datetime, end: datetime
+) -> list[dict[str, Any]]:
+    return fetch_bars(instrument, start, end)[0]
+
+
 def load_candidates(
     data_dir: Path,
     session_date: date,
@@ -378,7 +385,16 @@ def load_candidates(
         except Exception as exc:  # noqa: BLE001 - one symbol's failure is reported, not fatal
             out.append(Candidate(item.symbol, first_seen, (), skipped=f"bars: {str(exc)[:160]}"))
             continue
-        halt_read = read_halts(item.symbol, window, end)
+        try:
+            halt_read = settled_halts(
+                read_halts(item.symbol, window, end),
+                bars,
+                window,
+                partial(_only_bars, fetch_bars, instrument),
+            )
+        except Exception as exc:  # noqa: BLE001 - one symbol's failure is reported, not fatal
+            out.append(Candidate(item.symbol, first_seen, (), skipped=f"halts: {str(exc)[:160]}"))
+            continue
         minutes = tuple(
             m for m in minutes_from_bars(bars, missing, halt_read.spans, end) if m.end_utc <= end
         )

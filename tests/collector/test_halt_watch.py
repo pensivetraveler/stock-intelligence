@@ -21,7 +21,7 @@ from services.collector.halt_watch import (
     window_around,
 )
 from services.market_data.calendar import ExchangeCalendar
-from services.screening.halts import recorded_halts
+from services.screening.halts import ended_by_trades, recorded_halts
 from tests.screening.test_screening import WINDOW
 
 T0 = WINDOW.pre_open_utc  # 2026-11-09 09:00 UTC, 04:00 New York
@@ -289,23 +289,113 @@ def test_spans_gaps_and_no_look_ahead(tmp_path: Path) -> None:
     assert later.gaps[-1] == (at(40) + timedelta(seconds=90), at(60))
 
 
-def test_cta_halt_not_repeated_by_the_next_listen_ends_there(tmp_path: Path) -> None:
+def repeat(store: StatusWatchStore, listen: int, symbol: str, start: float, end: float) -> None:
+    """A CTA halt repeated every five seconds; each repeat carries its own time."""
+    moment = at(start)
+    while moment <= at(end):
+        store.record(listen, status(symbol, "2", moment), moment)
+        moment += timedelta(seconds=5)
+
+
+def test_a_repeating_cta_halt_not_repeated_by_the_next_listen_ends_there(tmp_path: Path) -> None:
     store = recorded(tmp_path)
     first = store.start("sip", at(-2))
-    store.record(first, status("CTA", "2", at(5)), at(5))
+    repeat(store, first, "CTA", 5, 10)
+    repeat(store, first, "LONG", 5, 10)
     store.record(first, status("UTP", "H", at(5), "C"), at(5))
-    store.record(first, status("LONG", "2", at(5)), at(5))
     store.end(first, at(10), "ConnectionClosed")
     second = store.start("sip", at(10))
-    store.record(second, status("LONG", "2", at(5)), at(10) + timedelta(seconds=4))
+    repeat(store, second, "LONG", 10.05, 20)
     store.heard(second, at(20))
     store.close()
     read = recorded_halts(store_path(tmp_path))
     assert read("CTA", WINDOW, at(20)).spans[0].end_utc == at(10)
-    assert read("UTP", WINDOW, at(20)).spans[0].end_utc is None  # UTP repeats are unmeasured
-    assert read("LONG", WINDOW, at(20)).spans[0].end_utc is None
+    assert read("UTP", WINDOW, at(20)).spans[0].end_utc is None  # UTP halts do not repeat
+    (long,) = read("LONG", WINDOW, at(20)).spans  # one halt, not one per listen
+    assert long.end_utc is None and long.start_utc < at(6)
     # Too early to tell: the second listen has not run CONFIRM_SECONDS yet.
     assert read("CTA", WINDOW, at(10) + timedelta(seconds=10)).spans[0].end_utc is None
+
+
+def test_silence_does_not_end_a_cta_halt_that_never_repeated(tmp_path: Path) -> None:
+    # GLU.PRA (tape B), 2026-12-28: one message, a reconnect 8 minutes later, a resume after 30.
+    store = recorded(tmp_path)
+    first = store.start("sip", at(-2))
+    store.record(first, status("GLU.PRA", "2", at(5)), at(5))
+    repeat(store, first, "STOPPED", 5, 6)  # repeated, but not until the connection dropped
+    store.end(first, at(13), "ConnectionClosed")
+    second = store.start("sip", at(13.1))
+    store.record(second, status("GLU.PRA", "3", at(35)), at(35))
+    store.heard(second, at(40))
+    store.close()
+    read = recorded_halts(store_path(tmp_path))
+    assert read("GLU.PRA", WINDOW, at(30)).spans[0].end_utc is None
+    (span,) = read("GLU.PRA", WINDOW, at(40)).spans
+    assert span.end_utc == at(35) + timedelta(microseconds=123456)
+    assert span.unheard_from == at(13)
+    assert read("STOPPED", WINDOW, at(40)).spans[0].end_utc is None
+
+
+def test_a_halt_from_an_earlier_session_is_carried_in(tmp_path: Path) -> None:
+    # OPTU (tape A): halted 2026-12-16 18:39 New York, resumed the next morning.
+    store = recorded(tmp_path)
+    old = store.start("sip", at(-60 * 24 * 40))
+    store.record(old, status("ANCIENT", "2", at(-60 * 24 * 40), "A"), at(-60 * 24 * 40))
+    store.end(old, at(-60 * 24 * 40 + 5), "stopped")
+    evening = store.start("sip", at(-700))
+    store.record(evening, status("OPTU", "2", at(-650), "A"), at(-650))
+    store.record(evening, status("DONE", "2", at(-650), "A"), at(-650))
+    store.record(evening, status("DONE", "3", at(-640), "A"), at(-640))
+    store.end(evening, at(-600), "stopped")
+    today = store.start("sip", at(-2))
+    store.record(today, status("OPTU", "3", at(345), "A"), at(345))
+    store.heard(today, at(400))
+    store.close()
+    read = recorded_halts(store_path(tmp_path))
+    assert read("OPTU", WINDOW, at(100)).spans[0].end_utc is None
+    (span,) = read("OPTU", WINDOW, at(400)).spans
+    assert span.start_utc < T0 and span.end_utc == at(345) + timedelta(microseconds=123456)
+    assert read("DONE", WINDOW, at(400)).spans == []
+    assert read("ANCIENT", WINDOW, at(400)).spans == []  # beyond CARRY_OVER
+    # An earlier session's listens say nothing about what was heard in this one.
+    assert read("OPTU", WINDOW, at(400)).gaps == []
+
+
+def test_a_new_halt_after_a_missed_resume_starts_its_own_span(tmp_path: Path) -> None:
+    store = recorded(tmp_path)
+    first = store.start("sip", at(-2))
+    store.record(first, status("X", "2", at(5), "A"), at(5))
+    store.end(first, at(10), "ConnectionClosed")
+    second = store.start("sip", at(11))
+    store.record(second, status("X", "2", at(30), "A"), at(30))
+    store.heard(second, at(40))
+    store.close()
+    older, newer = recorded_halts(store_path(tmp_path))("X", WINDOW, at(40)).spans
+    assert older.end_utc == newer.start_utc and newer.end_utc is None
+
+    # A trade between the two shows that the first halt had ended; the second still lasts.
+    older, newer = ended_by_trades([older, newer], [at(4), at(8), at(20), at(21)])
+    assert older.end_utc == at(21) and newer.end_utc is None
+
+
+def test_a_trade_ends_only_a_halt_whose_resume_can_have_been_missed(tmp_path: Path) -> None:
+    store = recorded(tmp_path)
+    listen = store.start("sip", at(-2))
+    store.record(listen, status("LIVE", "2", at(5), "A"), at(5))
+    store.record(listen, status("HEARD", "2", at(5), "A"), at(5))
+    store.record(listen, status("HEARD", "3", at(15), "A"), at(15))
+    store.heard(listen, at(20))
+    store.close()
+    read = recorded_halts(store_path(tmp_path))
+    late_print = [at(8)]
+    for symbol in ("LIVE", "HEARD"):  # still listened to: a late print does not resume it
+        spans = read(symbol, WINDOW, at(20)).spans
+        assert ended_by_trades(spans, late_print) == spans
+    # The listener died: the first bar after its last sign of life ends the halt when the
+    # bar closes, and not a minute earlier.
+    (dead,) = ended_by_trades(read("LIVE", WINDOW, at(60)).spans, [at(8), at(30), at(31)])
+    assert dead.end_utc == at(31)
+    assert dead.open_at(at(30)) and not dead.open_at(at(31))
 
 
 def test_store_file_is_read_only_for_the_reader(tmp_path: Path) -> None:

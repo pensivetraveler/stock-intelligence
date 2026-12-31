@@ -9,30 +9,36 @@ v2/sip`) whose messages (`T: "s"`) carry a status code `sc` per tape:
   resumption (quotes only, trading still halted), `T` trading resumption.
 
 Measured 2026-11-12 09:14 ET with the user's key (read only, nothing stored): the account
-receives the channel, and a CTA halt (`sc` `2`, tape B) repeats every five seconds while it
-lasts. No UTP message arrived in that minute, so the UTP codes above are from the
-documentation only. Alpaca documents no REST endpoint for past statuses: a halt is known
-only if a listener was connected while it happened (or, for a CTA halt, within five
-seconds of connecting). `siw-collector watch-halts` (services/collector/halt_watch.py) is
-that listener; `recorded_halts` reads what it stored. Nothing in this module connects.
+receives the channel, and one CTA halt (`sc` `2`, tape B) repeated every five seconds while
+it lasted. The records up to 2026-12-30 show that this is not a rule: no tape A halt
+repeated (0 of 116) and a third of the tape B halts did not (85 of 258), so silence after a
+reconnect ends only a halt that was repeating until the connection dropped. Alpaca
+documents no REST endpoint for past statuses: a halt is known only if a listener was
+connected when it began (or while it repeats). `siw-collector watch-halts`
+(services/collector/halt_watch.py) is that listener; `recorded_halts` reads what it
+stored. Nothing in this module connects.
 """
 
 from __future__ import annotations
 
 import sqlite3
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-PARSER_VERSION = "sip-status-halts-1"
+PARSER_VERSION = "sip-status-halts-2"
 HALT_CODES = frozenset({"2", "H", "P"})
 RESUME_CODES = frozenset({"3", "T"})
-# CTA tapes repeat a halt every five seconds while it lasts; UTP tapes were not measured.
+# Only CTA halts repeat (every five seconds), and not all of them do.
 CTA_TAPES = frozenset({"A", "B"})
-# A new listen that hears no repeat of an open CTA halt within this long ends it.
+# A CTA halt that was repeating this close to the end of its listen, and is not repeated
+# within this long after the next one began, ended in between.
 CONFIRM_SECONDS = 30.0
+# How far back a halt that began before the session is looked for (OPTT was halted for 12
+# days in December 2026).
+CARRY_OVER = timedelta(days=30)
 # An unclosed listen covers up to this long after its last heartbeat (written every 30 s).
 ALIVE_SECONDS = 90.0
 # Shorter holes in the record (a reconnect) are not reported as gaps.
@@ -41,12 +47,17 @@ GAP_TOLERANCE_SECONDS = 30.0
 
 @dataclass(frozen=True)
 class HaltSpan:
-    """A halt from `start_utc` until `end_utc` (None: not resumed by the last message)."""
+    """A halt from `start_utc` until `end_utc` (None: not resumed by the last message).
+
+    `unheard_from` is the end of the last listen that heard the halt: a resume after it can
+    have been missed (None when the halt and its resume were heard in one listen).
+    """
 
     start_utc: datetime
     end_utc: datetime | None
     code: str
     reason: str = ""
+    unheard_from: datetime | None = None
 
     def overlaps(self, start: datetime, end: datetime, as_of: datetime) -> bool:
         """Whether the halt covered any part of `[start, end)` as known at `as_of`."""
@@ -139,42 +150,104 @@ def _coverage_gaps(
     return [(start, end) for start, end in gaps if end - start > tolerance]
 
 
+@dataclass(frozen=True)
+class _Open:
+    """A halt with no resume so far, and the last listen that heard it."""
+
+    start: datetime
+    code: str
+    reason: str
+    listen: _Listen
+    #: A CTA halt whose repeats went on until that listen ended.
+    repeating: bool
+
+    def span(self, end: datetime | None, listen: _Listen | None = None) -> HaltSpan:
+        heard_through = listen is not None and listen.listen_id == self.listen.listen_id
+        return HaltSpan(
+            self.start, end, self.code, self.reason, None if heard_through else self.listen.end
+        )
+
+
+def _repeating(row: Mapping[str, Any], listen: _Listen) -> bool:
+    if str(row["tape"] or "") not in CTA_TAPES or not int(row["repeats"] or 0):
+        return False
+    return listen.end - _moment(row["last_seen_utc"]) <= timedelta(seconds=CONFIRM_SECONDS)
+
+
 def spans_from_listens(listens: list[_Listen], rows: list[Mapping[str, Any]]) -> list[HaltSpan]:
     """Spans of one symbol from its recorded changes, listen by listen.
 
-    Within a listen this is `spans_from_statuses`. Across listens a halt stays open, unless
-    it is a CTA halt and the next listen heard no repeat of it within CONFIRM_SECONDS:
-    CTA halts repeat every five seconds, so it ended (at the latest) when that listen began.
+    Within a listen this is `spans_from_statuses`. Across listens a halt stays open until a
+    resume is heard, with two exceptions:
+
+    - a CTA halt that was repeating until its listen ended, and is not repeated within
+      CONFIRM_SECONDS of the next one, ended (at the latest) when that listen began;
+    - another halt message in a later listen, unless it is such a repeat, starts a new span
+      where the earlier one ends: whether trading resumed in between was not heard.
+
+    A resume missed between listens leaves a span too long: `ended_by_trades` cuts it.
     """
     spans: list[HaltSpan] = []
-    opened: tuple[datetime, str, str, str] | None = None  # start, code, reason, tape
+    opened: _Open | None = None
     for listen in sorted(listens, key=lambda item: item.start):
         own = sorted(
             (row for row in rows if int(row["listen_id"]) == listen.listen_id),
             key=lambda row: _moment(row["exchange_time"]),
         )
         confirm_until = listen.start + timedelta(seconds=CONFIRM_SECONDS)
-        if opened is not None and opened[3] in CTA_TAPES and listen.end >= confirm_until:
-            repeated = any(
-                str(row["status_code"]) in HALT_CODES
-                and _moment(row["received_at_utc"]) <= confirm_until
-                for row in own
-            )
-            if not repeated:
-                spans.append(HaltSpan(opened[0], listen.start, opened[1], opened[2]))
-                opened = None
+        repeated = any(
+            str(row["status_code"]).strip() in HALT_CODES
+            and _moment(row["received_at_utc"]) <= confirm_until
+            for row in own
+        )
+        if opened is not None and opened.repeating and not repeated and listen.end >= confirm_until:
+            spans.append(opened.span(listen.start))
+            opened = None
         for row in own:
             code = str(row["status_code"]).strip()
             moment = _moment(row["exchange_time"])
-            if code in HALT_CODES and opened is None:
+            if code in HALT_CODES:
                 reason = str(row["reason_message"] or row["reason_code"] or "").strip()
-                opened = (moment, code, reason, str(row["tape"] or ""))
+                repeating = _repeating(row, listen)
+                if opened is None:
+                    opened = _Open(moment, code, reason, listen, repeating)
+                elif (
+                    opened.listen.listen_id == listen.listen_id
+                    or moment <= opened.start
+                    or (opened.repeating and _moment(row["received_at_utc"]) <= confirm_until)
+                ):
+                    opened = replace(opened, listen=listen, repeating=repeating)
+                else:
+                    spans.append(opened.span(moment))
+                    opened = _Open(moment, code, reason, listen, repeating)
             elif code in RESUME_CODES and opened is not None:
-                spans.append(HaltSpan(opened[0], moment, opened[1], opened[2]))
+                spans.append(opened.span(moment, listen))
                 opened = None
     if opened is not None:
-        spans.append(HaltSpan(opened[0], None, opened[1], opened[2]))
+        spans.append(opened.span(None))
     return spans
+
+
+def ended_by_trades(spans: Iterable[HaltSpan], bar_starts: Iterable[datetime]) -> list[HaltSpan]:
+    """`spans` with each halt whose resume can have been missed ended by the first trade.
+
+    `bar_starts` are the starts of the one-minute bars that hold trades. Only a bar that
+    begins after `unheard_from` (and after the halt's own first minute) counts: a halt still
+    being listened to is not ended by a late print. The halt ends at the END of that bar,
+    when the trade is known, so no earlier evaluation sees it.
+    """
+    starts = sorted(bar_starts)
+    settled: list[HaltSpan] = []
+    for span in spans:
+        if span.unheard_from is not None:
+            after = max(span.start_utc, span.unheard_from)
+            traded = next((start for start in starts if start >= after), None)
+            if traded is not None:
+                end = traded + timedelta(minutes=1)
+                if span.end_utc is None or end < span.end_utc:
+                    span = replace(span, end_utc=end)
+        settled.append(span)
+    return settled
 
 
 GetHaltRead = Callable[[str, Any, datetime], HaltRead]
@@ -204,6 +277,7 @@ def recorded_halts(path: Path) -> GetHaltRead:
                 "WHERE started_at_utc <= ? ORDER BY started_at_utc",
                 (_text(high),),
             ).fetchall()
+            earlier: list[_Listen] = []
             listens: list[_Listen] = []
             alive = timedelta(seconds=ALIVE_SECONDS)
             for row in rows:
@@ -213,25 +287,30 @@ def recorded_halts(path: Path) -> GetHaltRead:
                 else:
                     end = _moment(row["last_heard_utc"]) + alive
                 end = min(end, as_of)
+                listen = _Listen(int(row["listen_id"]), start, end)
                 if end > low - timedelta(minutes=10) and start < high:
-                    listens.append(_Listen(int(row["listen_id"]), start, end))
+                    listens.append(listen)
+                elif low - CARRY_OVER < end <= low:
+                    earlier.append(listen)
             if not listens:
                 return HaltRead(
                     available=False,
                     source="sip_status_watch",
                     note="이 세션에는 halt 기록기가 듣지 않았다.",
                 )
-            marks = ",".join("?" for _ in listens)
+            # A halt can have begun before this session and still last (ADR 0057 §3).
+            heard = earlier + listens
+            marks = ",".join("?" for _ in heard)
             changes = db.execute(
                 f"SELECT * FROM status_changes WHERE symbol = ? AND listen_id IN ({marks}) "
                 "AND received_at_utc <= ? ORDER BY change_id",
-                (symbol, *[item.listen_id for item in listens], _text(as_of)),
+                (symbol, *[item.listen_id for item in heard], _text(as_of)),
             ).fetchall()
         finally:
             db.close()
         spans = [
             span
-            for span in spans_from_listens(listens, [dict(row) for row in changes])
+            for span in spans_from_listens(heard, [dict(row) for row in changes])
             if span.end_utc is None or span.end_utc > low
         ]
         gaps = _coverage_gaps(listens, low, high)
