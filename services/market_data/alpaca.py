@@ -3,7 +3,8 @@
 Only `GET /v2/stocks/bars` and, for the off-exchange screening check (ADR 0052),
 `GET /v2/stocks/{symbol}/trades` are called; no trading endpoint is ever used. Day-market
 (overnight) bars come from the same endpoint with `feed=boats` and are kept apart from the
-SIP/IEX bars (ADR 0030). Credentials
+SIP/IEX bars (ADR 0030). The stage 3 flow watch also reads the overnight minutes of the
+configured feed (SIP), labelled as that feed (ADR 0057 §3). Credentials
 come from the environment and are never logged, stored or echoed in errors.
 """
 
@@ -613,10 +614,20 @@ class AlpacaMarketDataProvider:
         from_date: date,
         to_date: date,
         as_of_utc: datetime | None = None,
+        feed: str = BOATS_FEED,
     ) -> BarsResult:
         """Day-market bars (Alpaca `feed=boats`) of the overnight sessions belonging to the
         trading days from `from_date` to `to_date`, as 1m bars or Nm buckets counted from
-        each session's 20:00 New York start (ADR 0030)."""
+        each session's 20:00 New York start (ADR 0030).
+
+        `feed` may instead be the adapter's own feed (SIP): the overnight prints every
+        venue reported to the SIP, not only Blue Ocean's. Checked 2026-12-31 against
+        Kiwoom's daily volume (ADR 0057 §3): SIP overnight + 04:00-20:00 matched within 2%
+        on 48 of 50 candidate days, while BOATS held 1-4% of the SIP overnight volume.
+        Those bars carry the feed's own source labels, with `session: overnight`."""
+        if feed not in (BOATS_FEED, self.config.feed):
+            raise InvalidBarsQueryError(f"overnight bars come from boats or {self.config.feed}")
+        labels = self._overnight_labels(feed)
         symbol = self.symbol_for(instrument_id)
         if symbol is None:
             raise InstrumentNotFoundError("instrument is not a listed US equity ID")
@@ -643,7 +654,7 @@ class AlpacaMarketDataProvider:
                 day += timedelta(days=1)
         except CalendarError as exc:
             raise InvalidBarsQueryError(str(exc)) from exc
-        published_until = (now - timedelta(minutes=BOATS_PUBLICATION_DELAY_MINUTES)).replace(
+        published_until = (now - timedelta(minutes=labels["delay"])).replace(
             second=0, microsecond=0
         )
         final_before = now - timedelta(minutes=self.config.finality_minutes)
@@ -655,7 +666,7 @@ class AlpacaMarketDataProvider:
                 windows[0][0],
                 min(windows[-1][1], published_until),
                 OVERNIGHT_PAGES,
-                feed=BOATS_FEED,
+                feed=feed,
                 asof=self._asof(instrument_id),
             )
         by_start: dict[datetime, dict[str, Any]] = {}
@@ -680,7 +691,13 @@ class AlpacaMarketDataProvider:
                 bucket_end = min(bucket_start + timedelta(minutes=minutes), window_end)
                 expected += 1
                 bar = self._overnight_bar(
-                    instrument_id, timeframe, bucket_start, bucket_end, by_start, final_before
+                    instrument_id,
+                    timeframe,
+                    bucket_start,
+                    bucket_end,
+                    by_start,
+                    final_before,
+                    labels,
                 )
                 available = bar is not None and (
                     as_of_utc is None or _parse_utc(bar["available_at_utc"]) <= as_of_utc
@@ -720,10 +737,10 @@ class AlpacaMarketDataProvider:
             "observed_interval_count": len(visible),
             "expected_interval_count": expected,
             "missing_intervals": missing,
-            "source_id": "alpaca-boats",
-            "source_feed_scope": "alpaca-boats",
+            "source_id": labels["source_id"],
+            "source_feed_scope": labels["source_id"],
             "adjustment": "raw",
-            "dataset_revision": BOATS_REVISION,
+            "dataset_revision": labels["revision"],
             "point_in_time_cutoff_utc": _utc_text(as_of_utc) if as_of_utc is not None else None,
         }
         result = BarsResult(tuple(visible), coverage)
@@ -741,6 +758,7 @@ class AlpacaMarketDataProvider:
         end: datetime,
         minutes: dict[datetime, dict[str, Decimal]],
         final_before: datetime,
+        labels: dict[str, Any],
     ) -> dict[str, Any] | None:
         span = [
             start + timedelta(minutes=i) for i in range(int((end - start).total_seconds() // 60))
@@ -780,15 +798,29 @@ class AlpacaMarketDataProvider:
                 "source_timeframe": "1m",
                 "expected_source_bar_count": expected,
                 "observed_source_bar_count": len(found),
-                "source_dataset_revision": BOATS_REVISION if aggregated else None,
+                "source_dataset_revision": labels["revision"] if aggregated else None,
                 "calendar_id": "XNAS",
                 "calendar_version": f"{self._calendar.calendar_version}+{OVERNIGHT_POLICY_VERSION}",
             },
             "adjustment": "raw",
-            "source_id": "alpaca-boats",
-            "source_feed_scope": "alpaca-boats",
-            "dataset_revision": BOATS_REVISION,
-            "available_at_utc": _utc_text(end + timedelta(minutes=BOATS_PUBLICATION_DELAY_MINUTES)),
+            "source_id": labels["source_id"],
+            "source_feed_scope": labels["source_id"],
+            "dataset_revision": labels["revision"],
+            "available_at_utc": _utc_text(end + timedelta(minutes=labels["delay"])),
+        }
+
+    def _overnight_labels(self, feed: str) -> dict[str, Any]:
+        """Source id, dataset revision and publication delay of an overnight feed."""
+        if feed == BOATS_FEED:
+            return {
+                "source_id": "alpaca-boats",
+                "revision": BOATS_REVISION,
+                "delay": BOATS_PUBLICATION_DELAY_MINUTES,
+            }
+        return {
+            "source_id": self.source_id,
+            "revision": self.dataset_revision,
+            "delay": self.config.publication_delay_minutes,
         }
 
     def _validate(self, query: BarsQuery) -> None:

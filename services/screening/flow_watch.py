@@ -8,6 +8,12 @@ Each time a 1-minute bar closes, the windows are counted backwards from that min
   |close - open| >= 2 ticks, either direction. A tick is $0.01 at $1 or more and $0.0001
   below $1, judged on the minute's open.
 
+The grid starts at the overnight session that belongs to the day (20:00 New York the
+evening before, ADR 0030) when the overnight minutes come from the same source as the
+session's (SIP), and at the premarket open (04:00) otherwise (2026-12-31 user decision,
+mondash 691: Kiwoom's daily volume, which stage 1 reads, includes the overnight prints).
+Overnight minutes count like any other.
+
 A minute with no trade counts as a minute that fails both. A minute with no trade while
 the symbol was halted is left out of the windows, which then reach further back. A
 minute whose data the account cannot see yet (`outside_entitlement`, a cutoff earlier
@@ -26,16 +32,22 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Literal
 
 from services.market_data.calendar import UsEquityCalendar
-from services.market_data.provider import BarsQuery, InvalidBarsQueryError, MarketDataError
+from services.market_data.overnight import overnight_window
+from services.market_data.provider import (
+    BarsQuery,
+    BarsResult,
+    InvalidBarsQueryError,
+    MarketDataError,
+)
 from services.screening.halts import HaltRead, HaltSpan, ended_by_trades
 
-CHECK_VERSION = "flow-watch-2"
-RULES_VERSION = "adr-0057-stage3-1"
+CHECK_VERSION = "flow-watch-3"
+RULES_VERSION = "adr-0057-stage3-2"
 LABEL = "실시간 수급(3단계)"
 DOLLAR_VOLUME_METHOD = "(high + low + close) / 3 * volume per 1m bar"
 
@@ -153,10 +165,18 @@ class Evaluation:
 
 #: `(start, end) -> 1m bars` of one symbol.
 ReadBars = Callable[[datetime, datetime], Sequence[Mapping[str, Any]]]
+#: `(instrument_id, session date) -> 1m bars` of the overnight session belonging to it.
+ReadOvernight = Callable[[str, date], BarsResult]
+#: Source labels that must match for overnight minutes to join the session's.
+IDENTITY_KEYS = ("source_id", "source_feed_scope", "adjustment")
 
 
 def settled_halts(
-    halt_read: HaltRead, bars: Sequence[Mapping[str, Any]], window: Any, read_bars: ReadBars
+    halt_read: HaltRead,
+    bars: Sequence[Mapping[str, Any]],
+    window: Any,
+    read_bars: ReadBars,
+    low: datetime | None = None,
 ) -> HaltRead:
     """`halt_read` with the halts whose resume was missed ended by the first traded bar.
 
@@ -164,7 +184,7 @@ def settled_halts(
     session's bars are read too: a symbol that traded then was no longer halted (VAI,
     halted 2026-12-08 with the resume missed, traded every day after).
     """
-    low = window.pre_open_utc
+    low = window.pre_open_utc if low is None else low
     seen = list(bars)
     if any(span.unheard_from is not None and span.start_utc < low for span in halt_read.spans):
         previous = _previous_window(window)
@@ -323,6 +343,7 @@ def _minute_document(minute: Minute) -> dict[str, Any]:
         "final": minute.final,
         "halted": minute.halted,
         "reason": minute.reason,
+        "session": minute.session,
     }
 
 
@@ -331,10 +352,13 @@ def flow_document(
     halt_read: HaltRead,
     stage2: Stage2,
     stage2_detail: Mapping[str, Any] | None = None,
+    overnight: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """One symbol's current state, its state changes through the session and the rules."""
     rules = {
         "version": RULES_VERSION,
+        # Whether the grid began at the overnight session, and why not when it did not.
+        "overnight": dict(overnight) if overnight is not None else {"included": False},
         "liquidity": {
             "window": LIQUIDITY_WINDOW,
             "required": LIQUIDITY_REQUIRED,
@@ -443,8 +467,14 @@ def flow_check(
     stage2: Stage2,
     settle_seconds: float = SETTLE_SECONDS,
     stage2_detail: Mapping[str, Any] | None = None,
+    read_overnight: ReadOvernight | None = None,
 ) -> dict[str, Any]:
-    """`status`, `result`, `versions`, `warnings` and `sources` of one symbol's flow watch."""
+    """`status`, `result`, `versions`, `warnings` and `sources` of one symbol's flow watch.
+
+    With `read_overnight`, the grid starts at the overnight session belonging to the
+    day, provided those minutes come from the session bars' own source; otherwise it
+    starts at the premarket open and a warning says why.
+    """
     end = min(last_closed_minute(now, settle_seconds), window.post_close_utc)
     warnings: list[str] = []
     if not halt_read.available:
@@ -467,6 +497,7 @@ def flow_check(
     }
     bars: tuple[dict[str, Any], ...] = ()
     missing: list[dict[str, Any]] = []
+    session_identity: dict[str, Any] | None = None
     if end > window.pre_open_utc:
         try:
             result = get_bars(BarsQuery(instrument_id, "1m", window.pre_open_utc, end))
@@ -476,10 +507,18 @@ def flow_check(
             return outcome
         bars, coverage = result.bars, result.coverage
         missing = list(coverage.get("missing_intervals", []))
-        outcome["sources"]["bars"] = {
+        session_identity = {
             key: coverage.get(key)
             for key in ("source_id", "source_feed_scope", "adjustment", "dataset_revision")
         }
+        outcome["sources"]["bars"] = session_identity
+
+    night_bars, night_missing, overnight = _overnight_minutes(
+        instrument_id, window, end, read_overnight, session_identity, warnings
+    )
+    if overnight.get("included"):
+        outcome["sources"]["overnight_bars"] = overnight["source"]
+    low = _parse(overnight["start_utc"]) if overnight.get("included") else window.pre_open_utc
 
     def read_bars(start: datetime, until: datetime) -> Sequence[Mapping[str, Any]]:
         try:
@@ -494,14 +533,65 @@ def flow_check(
             )
             return ()
 
-    halt_read = settled_halts(halt_read, bars, window, read_bars)
+    every_bar = (*night_bars, *bars)
+    halt_read = settled_halts(halt_read, every_bar, window, read_bars, low)
     minutes = [
-        m for m in minutes_from_bars(bars, missing, halt_read.spans, end) if m.end_utc <= end
+        m
+        for m in minutes_from_bars(every_bar, night_missing + missing, halt_read.spans, end)
+        if m.end_utc <= end
     ]
-    document = flow_document(timeline(minutes, halt_read.spans), halt_read, stage2, stage2_detail)
+    document = flow_document(
+        timeline(minutes, halt_read.spans), halt_read, stage2, stage2_detail, overnight
+    )
     document["label"] = LABEL
     document["evaluated_until_utc"] = _utc(end)
     outcome["result"] = document
     if document["state"] == "unknown":
         outcome["status"] = "incomplete"
     return outcome
+
+
+def _overnight_minutes(
+    instrument_id: str,
+    window: Any,
+    end: datetime,
+    read_overnight: ReadOvernight | None,
+    session_identity: Mapping[str, Any] | None,
+    warnings: list[str],
+) -> tuple[tuple[dict[str, Any], ...], list[dict[str, Any]], dict[str, Any]]:
+    """The overnight bars and gaps to put before the session's, and the note on them.
+
+    Left out (with a warning) when they cannot be read or come from another source than
+    the session bars: minutes from different sources are never joined in one window.
+    """
+    span = overnight_window(UsEquityCalendar("XNAS"), window.session_date)
+    if read_overnight is None or span is None:
+        reason = "no overnight reader" if read_overnight is None else "no overnight session"
+        return (), [], {"included": False, "reason": reason}
+    start, close = span
+    if end <= start:
+        return (), [], {"included": False, "reason": "before the overnight session"}
+    try:
+        result = read_overnight(instrument_id, window.session_date)
+    except MarketDataError as exc:
+        warnings.append(f"야간 1분봉을 읽지 못해 04:00 ET부터 판정했다({str(exc)[:150]}).")
+        return (), [], {"included": False, "reason": "overnight read failed"}
+    coverage = result.coverage
+    identity = {key: coverage.get(key) for key in IDENTITY_KEYS}
+    if session_identity is not None and any(
+        identity[key] != session_identity.get(key) for key in IDENTITY_KEYS
+    ):
+        warnings.append(
+            f"야간 1분봉 출처({identity['source_id']})가 세션 1분봉"
+            f"({session_identity.get('source_id')})과 달라 붙이지 않고 04:00 ET부터 판정했다."
+        )
+        return (), [], {"included": False, "reason": "overnight source differs"}
+    source = {
+        key: coverage.get(key)
+        for key in ("source_id", "source_feed_scope", "adjustment", "dataset_revision")
+    }
+    return (
+        tuple(dict(bar) for bar in result.bars),
+        list(coverage.get("missing_intervals", [])),
+        {"included": True, "start_utc": _utc(start), "end_utc": _utc(close), "source": source},
+    )

@@ -29,11 +29,12 @@ from packages.contracts.validator import validate_document
 from services.api.journal_routes import ErrorResponse
 from services.api.screening_flow_routes import CONDITION_NAME, GetHalts, GetStage2
 from services.backtest.data import GetBars
+from services.credentials.store import SecretStorageError
 from services.market_data.calendar import NEW_YORK, SessionWindow, UsEquityCalendar
 from services.market_data.provider import BarsQuery, InvalidBarsQueryError, MarketDataError
 from services.screening.candidates import read_condition, utc_text
-from services.screening.flow_bars import SettledBarsMemo
-from services.screening.flow_watch import flow_check, last_closed_minute
+from services.screening.flow_bars import OvernightMemo, SettledBarsMemo
+from services.screening.flow_watch import ReadOvernight, flow_check, last_closed_minute
 from services.screening.halts import recorded_halts_in
 from services.screening.material import flow_stage2, stage2_by_symbol, stage2_verdict
 from services.screening.price_levels import price_levels
@@ -71,9 +72,21 @@ def register_screening_script_routes(
     clock: Callable[[], datetime],
     halts: GetHalts | None = None,
     stage2: GetStage2 = stage2_by_symbol,
+    overnight: Callable[[], Any] | None = None,
+    chart_source: Callable[[], str | None] | None = None,
 ) -> None:
+    """`overnight` and `chart_source` as in the flow routes: stage 3's overnight minutes."""
     calendar = UsEquityCalendar("XNAS")
     memo = SettledBarsMemo()
+    night = OvernightMemo()
+
+    def overnight_reader() -> ReadOvernight | None:
+        if overnight is None or chart_source is None:
+            return None
+        try:
+            return night.reader(overnight(), chart_source())
+        except (SecretStorageError, MarketDataError):
+            return None
 
     def session_window(requested: date | None) -> SessionWindow | None:
         if requested is not None:
@@ -127,6 +140,7 @@ def register_screening_script_routes(
             )
             memo.use_session(window.pre_open_utc)
             self.bars = memo.bars(get_bars())
+            self.read_overnight = overnight_reader()
 
         def verdict(self, symbol: str) -> dict[str, Any]:
             return dict(self.verdicts.get(symbol) or stage2_verdict(None))
@@ -175,6 +189,7 @@ def register_screening_script_routes(
                     read_halts(symbol, self.window, clock()),
                     flow_stage2(verdict),
                     stage2_detail=verdict,
+                    read_overnight=self.read_overnight,
                 )
             except MarketDataError:
                 return None

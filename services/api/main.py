@@ -2035,6 +2035,8 @@ def create_app(
         get_bars=lambda: MarketBarsService(provider.get()).get_bars,
         error_response=_error_response,
         clock=clock,
+        overnight=boats,
+        chart_source=lambda: provider.get().source_id,
     )
     # Stage 5 price levels and stage 6 scripts (ADR 0057 §5·§6): plans for the stage 7 runner.
     register_screening_script_routes(
@@ -2045,6 +2047,8 @@ def create_app(
         get_bars=lambda: MarketBarsService(provider.get()).get_bars,
         error_response=_error_response,
         clock=clock,
+        overnight=boats,
+        chart_source=lambda: provider.get().source_id,
     )
     # One session cache and one background reader for check D and the structure check.
     register_screening_off_exchange_routes(

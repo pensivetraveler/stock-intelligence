@@ -16,6 +16,7 @@ from services.market_data.calendar import UsEquityCalendar
 from services.market_data.fake import FakeMarketDataProvider
 from services.market_data.overnight import overnight_session_of, overnight_window
 from services.market_data.provider import InvalidBarsQueryError
+from services.screening.flow_bars import OvernightMemo
 
 NOW = datetime(2026, 10, 22, 6, 10, tzinfo=timezone.utc)  # 02:10 New York, mid-session
 AAPL = "us:aapl:xnas:2026"
@@ -237,3 +238,38 @@ def test_overnight_bars_api(tmp_path: Any) -> None:
     missing = create_app(FakeMarketDataProvider.from_path(), overnight_source=lambda: None)
     with TestClient(missing) as client:
         assert client.get("/v1/market/overnight-bars", params=params).status_code == 404
+
+
+def test_sip_overnight_minutes_carry_the_sip_labels() -> None:
+    # ADR 0057 §3: the flow watch reads every venue's overnight prints from the SIP.
+    sip = Boats()
+    result = adapter(sip).get_overnight_bars(
+        AAPL, "1m", date(2026, 10, 22), date(2026, 10, 22), feed="sip"
+    )
+    validate_document(result.to_document())
+    (request,) = sip.requests
+    assert request.url.params["feed"] == "sip"
+    assert {bar["source_id"] for bar in result.bars} == {"alpaca-sip"}
+    assert {bar["session"] for bar in result.bars} == {"overnight"}
+    assert result.coverage["dataset_revision"] == "alpaca-sip-raw-r1"
+    with pytest.raises(InvalidBarsQueryError):
+        adapter(sip).get_overnight_bars(
+            AAPL, "1m", date(2026, 10, 22), date(2026, 10, 22), feed="iex"
+        )
+
+
+def test_the_flow_watch_keeps_settled_overnight_minutes_only() -> None:
+    sip = Boats()
+    memo = OvernightMemo()
+    source = adapter(sip)
+    assert memo.reader(source, "alpaca-iex") is None  # session bars from another feed
+    read = memo.reader(source, "alpaca-sip")
+    assert read is not None
+    read(AAPL, date(2026, 10, 22))
+    read(AAPL, date(2026, 10, 22))
+    assert len(sip.requests) == 2  # NOW is inside the session: not settled, read again
+    earlier = memo.reader(source, "alpaca-sip")
+    assert earlier is not None
+    earlier(AAPL, date(2026, 10, 21))
+    earlier(AAPL, date(2026, 10, 21))
+    assert len(sip.requests) == 3  # a finished night is kept
