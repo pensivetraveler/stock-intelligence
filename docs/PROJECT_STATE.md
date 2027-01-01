@@ -4078,3 +4078,10 @@
 - 코드: `services/market_data/alpaca.py`(`get_overnight_bars`의 `feed`), `services/screening/flow_watch.py`(`flow-watch-3`, 규칙 `adr-0057-stage3-2`), `services/screening/flow_bars.py`(`OvernightMemo`), `services/api/screening_flow_routes.py`, `services/api/screening_script_routes.py`, `services/api/main.py`.
 - 조건 시뮬레이터와 3단계 검수는 바꾸지 않았다(후보 1분봉 사본이 04:00–20:00뿐).
 - 상주 API(8765)는 배포본을 갱신해야 새 판정을 쓴다.
+
+## 2027-01-01 미니PC 기록 복사의 회차·시각 기록 (ADR 0059 §3-2, mondash 705)
+
+- **바뀐 것:** `pull_records`가 받을 때마다 회차·시도 ID, 단계 시각, 두 기기 시계차의 범위, 실패를 `pulled/<기기>/attempts/YYYY-MM.jsonl`에 남긴다(`services/collector/pull_receipts.py`). `pull.json`은 0.2로 항목만 늘었다.
+- **원칙:** 시계차는 한 값이 아니라 범위로 적고, 모르면 이유와 함께 미확인으로 둔다. 기록이 실패해도 복사는 계속한다.
+- **시험:** `tests/collector/test_pull_receipts.py`. SSH를 열지 않고 가짜 원격과 이 기기의 `python3`로 돌린다.
+- **미확인:** 배포 전이라 실제 미니PC와의 회차는 없다. 실제 시계차 범위의 폭, 늘어난 SSH 연결 두 개의 시간, 50ms 기준이 맞는지도 확인하지 못했다.

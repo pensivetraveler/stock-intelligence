@@ -12,10 +12,12 @@ import sys
 from collections.abc import Sequence
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from services.collector.condition_watch import ConditionWatchStore
+from services.collector.pull_receipts import probe_clock
 from services.collector.pull_records import pull
 from services.market_data.kiwoom_conditions import ConditionTicker
 from services.screening.record_copies import CONDITION_FILE, STATUS_FILE
@@ -55,6 +57,11 @@ class FakeSsh:
         raise AssertionError(command)
 
 
+def local_probe(_ssh: Sequence[str]) -> dict[str, Any]:
+    """The real clock question, asked of this machine's own python3."""
+    return probe_clock(["sh", "-c"])
+
+
 def remote_record(home: Path) -> Path:
     data = home / "stock-intelligence" / "data"
     store = ConditionWatchStore.in_data_dir(data)
@@ -72,7 +79,7 @@ def test_pull_copies_the_record_beside_the_macs_own_file(tmp_path: Path) -> None
     own.write_bytes(b"this Mac's record")
     ssh = FakeSsh(home)
 
-    manifest = pull("minipc.test", data_dir, run=ssh, clock=lambda: PULLED)
+    manifest = pull("minipc.test", data_dir, run=ssh, clock=lambda: PULLED, probe=local_probe)
 
     copy = data_dir / "screeners" / "pulled" / "mini-pc" / CONDITION_FILE
     rows = sqlite3.connect(f"file:{copy}?mode=ro", uri=True).execute(
@@ -96,12 +103,12 @@ def test_a_damaged_transfer_keeps_the_previous_copy(tmp_path: Path) -> None:
     home, data_dir = tmp_path / "remote-home", tmp_path / "mac-data"
     remote_record(home)
     ssh = FakeSsh(home)
-    first = pull("minipc.test", data_dir, run=ssh, clock=lambda: PULLED)
+    first = pull("minipc.test", data_dir, run=ssh, clock=lambda: PULLED, probe=local_probe)
     copy = data_dir / "screeners" / "pulled" / "mini-pc" / CONDITION_FILE
     kept = copy.read_bytes()
 
     ssh.corrupt = True
-    second = pull("minipc.test", data_dir, run=ssh, clock=lambda: PULLED)
+    second = pull("minipc.test", data_dir, run=ssh, clock=lambda: PULLED, probe=local_probe)
     assert copy.read_bytes() == kept
     assert "sha256" in second["errors"][CONDITION_FILE]
     # The manifest still describes the copy that is there.
