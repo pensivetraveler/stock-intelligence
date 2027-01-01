@@ -279,7 +279,7 @@ def _default_market_data_provider(credentials: CredentialStore | None) -> Market
     market_dir = market_data_dir_from_env()
     if market_dir is None:
         return upstream
-    return CachedMarketDataProvider(upstream, LocalMarketDataStore(market_dir))
+    return CachedMarketDataProvider(upstream, LocalMarketDataStore(market_dir), origin="api")
 
 
 class _LazyCredentials:

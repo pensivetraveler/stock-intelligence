@@ -53,6 +53,7 @@ from services.screening.candidates import read_condition
 
 LEDGER_FILE = "candidate_bars.sqlite3"
 SOURCE_ID = "alpaca-sip"
+RECEIPT_ORIGIN = "fill-candidates"  # names this job in the bar receipts (ADR 0070)
 SYMBOL = re.compile(r"^[A-Z][A-Z0-9.]{0,9}$")
 # After post-close: the source publishes 15 minutes late and later trades amend bars for as
 # long; asked earlier, the last minutes would come back unsettled.
@@ -344,7 +345,7 @@ def fill_session(
         ],
     )
     settled = ledger.settled(day)
-    cached = CachedMarketDataProvider(provider, market)
+    cached = CachedMarketDataProvider(provider, market, origin=RECEIPT_ORIGIN)
     pause: Callable[[float], None] = sleep or (lambda seconds: _wait(stop, seconds))
     asked = 0
     for candidate in candidates:
@@ -416,7 +417,9 @@ def _fill(
         retry_delay_seconds=2.0,
     )
     try:
-        summary = run_backfill(market, provider, request, stop=stop, sleep=sleep)
+        summary = run_backfill(
+            market, provider, request, stop=stop, sleep=sleep, origin=RECEIPT_ORIGIN
+        )
         if summary["status"] not in ("succeeded", "already_succeeded"):
             reasons = {"failed": "upstream_error"}
             return None, reasons.get(summary["status"], summary["status"])

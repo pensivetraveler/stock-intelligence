@@ -25,6 +25,7 @@ from typing import Any, Literal, cast
 import httpx
 
 from packages.contracts.validator import validate_document
+from services.market_data import bar_receipts
 from services.market_data.broker_common import listed_symbol
 from services.market_data.calendar import NEW_YORK, CalendarError, UsEquityCalendar
 from services.market_data.daily import (
@@ -923,14 +924,20 @@ class AlpacaMarketDataProvider:
             params["asof"] = asof.isoformat()
         bars: list[dict[str, Any]] = []
         for _page in range(max_pages):
+            sent = bar_receipts.read_clock()
             try:
+                # Returns once the whole body has been read.
                 response = self._client.get("/v2/stocks/bars", params=params)
-            except httpx.TimeoutException as exc:
-                raise ProviderUnavailableError("Alpaca did not answer in time") from exc
             except httpx.HTTPError as exc:
+                bar_receipts.note_response(params, sent, error=exc)
+                if isinstance(exc, httpx.TimeoutException):
+                    raise ProviderUnavailableError("Alpaca did not answer in time") from exc
                 raise ProviderUnavailableError(
                     f"could not reach Alpaca: {type(exc).__name__}"
                 ) from exc
+            bar_receipts.note_response(
+                params, sent, status=response.status_code, body=response.content
+            )
             self._raise_for_status(response)
             try:
                 payload = json.loads(response.text, parse_float=Decimal)

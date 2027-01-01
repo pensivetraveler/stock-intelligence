@@ -9,6 +9,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
 from services.collector.candidate_bars import (
@@ -18,6 +19,7 @@ from services.collector.candidate_bars import (
     fill_session,
 )
 from services.collector.condition_watch import ConditionWatchStore
+from services.market_data import bar_receipts
 from services.market_data.alpaca import AlpacaConfig, AlpacaMarketDataProvider
 from services.market_data.calendar import UsEquityCalendar
 from services.market_data.kiwoom_conditions import Condition, ConditionEvent, ConditionTicker
@@ -72,7 +74,9 @@ def record(data_dir: Path, symbols: dict[str, str], dropped: tuple[str, ...] = (
     store.close()
 
 
-def fill(data_dir: Path, source: Source, stop: threading.Event | None = None) -> dict[str, Any]:
+def fill(
+    data_dir: Path, source: AlpacaMarketDataProvider, stop: threading.Event | None = None
+) -> dict[str, Any]:
     ledger = CandidateBarsLedger(data_dir / LEDGER_FILE, lambda: NOW)
     try:
         with LocalMarketDataStore(data_dir / "market") as market:
@@ -135,6 +139,31 @@ def test_every_candidate_is_filled_and_minutes_without_trades_are_counted(tmp_pa
         query = BarsQuery("us:aaa:xnas:2026", "1m", WINDOW.pre_open_utc, WINDOW.post_close_utc)
         stored = market.read_exact(query, "alpaca-sip")
     assert stored is not None and len(stored.bars) == 3
+
+
+def test_receipts_call_a_closed_session_backfill_never_live(tmp_path: Path) -> None:
+    """The adapter's own HTTP path, so the response body is recorded (ADR 0070)."""
+    listed(tmp_path, AAA="XNAS")
+    record(tmp_path, {"AAA": "ND"})
+    start = WINDOW.pre_open_utc.isoformat().replace("+00:00", "Z")
+    item = {"t": start, "o": 1, "h": 2, "l": 1, "c": 2, "v": 100}
+    source = AlpacaMarketDataProvider(
+        AlpacaConfig("test", "test"),
+        transport=httpx.MockTransport(
+            lambda _request: httpx.Response(200, json={"bars": {"AAA": [item]}})
+        ),
+        now=lambda: NOW,
+    )
+    moment = (int(NOW.timestamp()) * 10**9, 1)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(bar_receipts, "read_clock", lambda: moment)
+        assert fill(tmp_path, source)["filled"] == 1
+    db = sqlite3.connect(tmp_path / "market" / bar_receipts.LEDGER_FILE)
+    try:
+        found = db.execute("SELECT origin, mode, mode_reason, usable FROM bar_arrivals").fetchall()
+    finally:
+        db.close()
+    assert found == [("fill-candidates", "backfill", "after_session", 1)]
 
 
 def test_a_rerun_asks_only_what_failed(tmp_path: Path) -> None:

@@ -22,6 +22,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from packages.contracts.validator import validate_document
+from services.market_data.bar_receipts import CachedRange, recording
 from services.market_data.provider import (
     SETTLED_MISSING_REASONS,
     BarsQuery,
@@ -609,6 +610,23 @@ class LocalMarketDataStore:
         self._validate_cached(result, _sha256(_canonical_json(built_from).encode()))
         return result
 
+    def cached_ranges(self, query: BarsQuery, source_id: str) -> list[CachedRange]:
+        """Requested ranges already stored that overlap the query, at any cutoff."""
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT requested_start_utc, requested_end_utc, point_in_time_cutoff_utc "
+                "FROM coverage_manifests WHERE instrument_id = ? AND timeframe = ? "
+                "AND source_id = ? AND requested_start_utc < ? AND requested_end_utc > ?",
+                (
+                    query.instrument_id,
+                    query.timeframe,
+                    source_id,
+                    _format_utc(query.end_utc),
+                    _format_utc(query.start_utc),
+                ),
+            ).fetchall()
+        return [(row[0], row[1], row[2]) for row in rows]
+
     def detect_gaps(
         self,
         query: BarsQuery,
@@ -1082,9 +1100,17 @@ class LocalMarketDataStore:
 class CachedMarketDataProvider:
     """Cache-first wrapper that never merges distinct sources or revisions."""
 
-    def __init__(self, upstream: MarketDataProvider, store: LocalMarketDataStore) -> None:
+    def __init__(
+        self,
+        upstream: MarketDataProvider,
+        store: LocalMarketDataStore,
+        *,
+        origin: str = "unspecified",
+    ) -> None:
         self.upstream = upstream
         self.store = store
+        # Which job asks, for the bar receipts (ADR 0070).
+        self.origin = origin
 
     @property
     def source_id(self) -> str:
@@ -1148,15 +1174,26 @@ class CachedMarketDataProvider:
         composed = self.store.read_composed(query, self.source_id)
         if composed is not None:
             return composed
-        fetched = self.upstream.get_bars(query)
-        self.store.write_result(fetched)
-        stored = self.store.read_exact(
+        with recording(
+            self.store.root,
             query,
             self.source_id,
-            cast(str, fetched.coverage["dataset_revision"]),
-        )
-        if stored is None:
-            raise CacheIntegrityError("stored result could not be read back")
+            self.origin,
+            lambda: self.store.cached_ranges(query, self.source_id),
+        ) as receipt:
+            fetched = self.upstream.get_bars(query)
+            if receipt is not None:
+                receipt.verified(fetched)
+            written = self.store.write_result(fetched)
+            if receipt is not None:
+                receipt.stored(written.coverage_key, written.parquet_paths)
+            stored = self.store.read_exact(
+                query,
+                self.source_id,
+                cast(str, fetched.coverage["dataset_revision"]),
+            )
+            if stored is None:
+                raise CacheIntegrityError("stored result could not be read back")
         return stored
 
     @staticmethod
