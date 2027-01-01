@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.siw.clock-sync</string>
+	<!-- 50ms 미만은 천천히 당기고(-s), 그보다 크면 한 번에 맞춘다(-S). -->
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/bin/sntp</string>
+		<string>-sS</string>
+		<string>-t</string>
+		<string>5</string>
+		<string>time.apple.com</string>
+	</array>
+	<!-- 5분마다: 관찰한 어긋남(초당 최대 약 80마이크로초)이면 회차 사이 약 25ms. -->
+	<key>StartInterval</key>
+	<integer>300</integer>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>/var/log/siw-clock-sync.log</string>
+	<key>StandardErrorPath</key>
+	<string>/var/log/siw-clock-sync.log</string>
+</dict>
+</plist>
