@@ -272,6 +272,10 @@ uv run python -m services.collector.pull_records --host 192.168.0.113 --data-dir
 
 - 사본은 `data/screeners/pulled/mini-pc/`에 생기고 `pull.json`에 받은 시각과 백업한 시각이 남는다. Mac의 원래 `data/screeners/*.sqlite3`(2026-11-27까지 Mac 기록)는 그대로 둔다.
 - 종료 코드 0은 두 파일 모두 받음, 1은 하나라도 실패(출력 `errors`), 2는 인자 오류. sha256이나 `integrity_check`가 맞지 않으면 그 파일은 이전 사본을 그대로 둔다.
+- 회차마다 기록이 `data/screeners/pulled/mini-pc/attempts/YYYY-MM.jsonl`에 두 줄(`started`·`finished`) 쌓인다. `finished`가 없는 회차는 중간에 끊겼거나 기록하지 못한 회차다. 시각은 나노초 정수(`utc_ns`·`mono_ns`)다. 한 회차가 약 4.5KB라, Mac을 종일 켜 두면 하루 1.3MB쯤 쌓인다. 자동으로 지우지 않는다.
+  - `clock`은 미니PC 시계에서 Mac 시계를 뺀 값의 범위다. `status`가 `unknown`이면 `reasons`에 이유가 있고 숫자는 비어 있다.
+  - `delays`는 시계차를 뺀 지연의 범위다. `raw_ns`는 두 시각을 그냥 뺀 값이라 시계차가 섞여 있다.
+  - 기록에 실패하면 복사는 계속하고, 로그에 `this run's record is incomplete`가 남는다.
 - Mac API는 세션마다 기록이 있는 파일 하나를 읽는다. 후보 패널의 "기록: mini-pc 사본, … 기준, N분 전" 줄과 빈틈 "미니PC에서 아직 받지 않음"으로 사본이 얼마나 오래됐는지 본다. 장중에 최신으로 보려면 다시 받는다.
 - **주기적으로 받기(LaunchAgent `com.siw.collector.pull-records`, 2026-12-01 사용자 결정 "설치해"):** 상주 API와 같은 배포본에서 설치한다. 로그인할 때 한 번, 그 뒤 5분(`--interval`, 최소 60초)마다 받는다. 앞 실행이 끝나기 전에는 다음 실행이 시작되지 않는다. plist에는 배포본·Python·데이터 폴더·호스트만 있고 키는 없다. SSH 키는 암호 없는 `~/.ssh/id_ed25519`를 쓴다.
 

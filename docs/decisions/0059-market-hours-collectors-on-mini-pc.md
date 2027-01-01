@@ -57,6 +57,11 @@
    - 읽기(`services/screening/record_copies.py`): 세션마다 **파일 하나**만 읽고 섞지 않는다. 그 세션 창에 기록이 있는 파일을 고르고(끝나지 않은 구독은 창 시작 32분 전 이후에 시작한 것만 센다), 둘 다 있으면 가장 새 사본을 읽고 다른 쪽을 `also_recorded_in`에 적는다. 사본은 `snapshot_at_utc`까지만 읽고, 그 뒤 컷오프까지는 빈틈 `not_pulled`로 보인다. `pull.json`이 없는 사본은 읽지 않는다.
    - 신선도: `/v1/screening/candidates`에 `record_source`(`origin` local/pulled, `device`, `snapshot_at_utc`, `pulled_at_utc`, `age_seconds`, `recording_at_snapshot`, `also_recorded_in`)가 붙고, 후보 패널이 "기록: mini-pc 사본, HH:MM(뉴욕) 기준, N분 전"을 보인다. 사본으로 읽으면 `open_now`는 늘 거짓이라(이 Mac은 지금을 모른다), 사본을 만들 때 구독이 열려 있었는지를 `recording_at_snapshot`으로 따로 주고 패널이 "사본을 만들 때 mini-pc에서 기록 중"으로 보인다(2026-12-02). 흐름 감시의 거래정지 메모에도 사본과 만든 시각이 붙는다. 사본 시각 이전에 끝나지 않은 세션은 장 전 다시 불러오기(prefetch)가 다음 받기 뒤에 다시 본다.
    - 언제 받을지: 2026-12-01 사용자 결정("설치해")으로 Mac LaunchAgent `com.siw.collector.pull-records`가 로그인 때와 5분마다 받는다(`python -m services.collector.launchd install`). Mac이 꺼져 있는 동안은 받지 않으므로, 켜진 직후 첫 실행 전까지 화면은 마지막 사본 시각까지만 보인다.
+   - 회차 기록(2027-01-01, LA 요청·mondash 705): 받을 때마다 회차 ID(`run_id`), 파일별 시도 ID(`attempt_id`), 단계 시각(요청·수신·임시 저장·검증·교체), 원격 백업 시작·끝 시각, 두 기기의 시계차 범위, 실패를 `pulled/<기기>/attempts/YYYY-MM.jsonl`(UTC 달)에 남긴다(`services/collector/pull_receipts.py`). 시작 줄과 끝 줄을 따로 쓰므로, 끝 줄이 없는 회차는 결과를 모르는 회차다.
+     - **시계차는 범위로만 적는다**(원격 UTC − Mac UTC). 복사 앞뒤로 SSH 연결을 하나씩 더 열어 시각을 세 번씩 묻고, `R2 − L3 ≤ 시계차 ≤ R1 − L0`으로 계산한다. 왕복 지연이 양쪽으로 똑같이 나뉜다고 가정하지 않는다. 앞뒤 중 한쪽이라도 없거나, 회차 안에서 UTC가 단조시계와 50ms 넘게 어긋나거나(시계 보정·절전), 미니PC가 다시 켜졌으면 범위와 지연을 미확인(`unknown`)으로 두고 이유를 적는다. 50ms는 실제 장비로 맞춘 값이 아니다.
+     - **기록이 실패해도 복사는 계속한다**(SIW 총괄 권고, 사용자 확정 전). 기록 때문에 후보 화면의 사본이 늦어지지 않게 하기 위해서다.
+     - `pull.json`은 0.2가 됐다. 있던 항목은 그대로이고, `run_id`·`clock`·`receipts`와 파일별 `run_id`·`attempt_id`·`received_at_utc`·`verified_at_utc`·`replaced_at_utc`(Mac 시계)가 늘었다.
+     - 미니PC에 설치하거나 바꾸는 것은 없다. 시각은 SSH로 보낸 짧은 `python3` 명령이 답하고 끝난다. 과거 회차는 소급하지 않는다.
 3. **흐름과 실행:** 선정 흐름 3~7단계(ADR 0057)와 Agent 실행을 장중에 미니PC에서 돌릴지는 따로 정한다. Research에서 승인한 전략을 미니PC로 옮기는 경로(ADR 0045의 남은 일)와 묶여 있다.
 
 ## 고려한 대안
