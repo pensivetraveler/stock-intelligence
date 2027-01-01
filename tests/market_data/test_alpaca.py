@@ -7,6 +7,7 @@ from a live account. No test reaches the network.
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -394,3 +395,19 @@ def test_composition_spans_chunks_with_settled_no_trade_minutes(tmp_path: Path) 
         "13:37",
     ]
     assert composed.coverage["expected_interval_count"] == 6
+
+
+def test_market_bars_reads_many_tickers_across_pages() -> None:
+    first = '{"bars":{"SPY":[{"t":"2026-10-09T13:30:00Z","c":1.10}]},"next_page_token":"p2"}'
+    second = '{"bars":{"SPY":[{"t":"2026-10-09T13:31:00Z","c":1.2}],"AAPL":[{"c":3}]}}'
+    recorder = Recorder(ok(first), ok(second))
+    start = datetime.fromisoformat("2026-10-09T13:30:00+00:00")
+
+    found = provider(recorder).market_bars(["SPY", "AAPL", "MSFT"], "1Min", start, start)
+
+    assert [row["c"] for row in found["SPY"]] == [Decimal("1.10"), Decimal("1.2")]
+    assert set(found) == {"SPY", "AAPL"}
+    assert recorder.requests[0].url.params["symbols"] == "SPY,AAPL,MSFT"
+    assert recorder.requests[1].url.params["page_token"] == "p2"
+    with pytest.raises(InvalidBarsQueryError):
+        provider(Recorder()).market_bars(["SPY&x=1"], "1Min", start, start)

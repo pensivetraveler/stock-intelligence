@@ -15,7 +15,7 @@ import json
 import os
 import re
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
@@ -87,6 +87,8 @@ BOATS_FEED = "boats"
 BOATS_REVISION = "alpaca-boats-raw-r1"
 MAX_OVERNIGHT_DATES = 14
 OVERNIGHT_PAGES = 50
+# A whole premarket of one batch of tickers is a few pages (ADR 0071).
+MARKET_PAGES = 100
 # Checked live on 2026-10-22 with the user's plan: the newest BOATS bar was one minute old.
 BOATS_PUBLICATION_DELAY_MINUTES = 0
 
@@ -501,6 +503,58 @@ class AlpacaMarketDataProvider:
         if not SYMBOL_PATTERN.fullmatch(symbol):
             raise InvalidBarsQueryError("a ticker is 1-10 letters, digits or dots")
         return self._fetch_pages(symbol, timeframe, start, end, max_pages, adjustment)
+
+    def market_bars(
+        self,
+        symbols: Sequence[str],
+        timeframe: Literal["1Min", "1Day"],
+        start: datetime,
+        end: datetime,
+        adjustment: Literal["raw", "split"] = "raw",
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Alpaca bars of many tickers in one paged query, as sent (prices as Decimal).
+
+        For a scan of the whole market (ADR 0071). `end` is the last bar start to include.
+        A ticker without bars is absent; no canonical bars or coverage.
+        """
+        if not symbols or not all(SYMBOL_PATTERN.fullmatch(symbol) for symbol in symbols):
+            raise InvalidBarsQueryError("a ticker is 1-10 letters, digits or dots")
+        params: dict[str, str | int] = {
+            "symbols": ",".join(symbols),
+            "timeframe": timeframe,
+            "start": _utc_text(start),
+            "end": _utc_text(end),
+            "limit": self.config.page_limit,
+            "adjustment": adjustment,
+            "feed": self.config.feed,
+            "sort": "asc",
+        }
+        found: dict[str, list[dict[str, Any]]] = {}
+        for _page in range(MARKET_PAGES):
+            payload = self._bars_page(params)
+            for symbol, rows in (payload.get("bars") or {}).items():
+                found.setdefault(str(symbol), []).extend(rows or [])
+            token = payload.get("next_page_token")
+            if not token:
+                return found
+            params["page_token"] = token
+        raise ProviderDataError("Alpaca pagination did not finish")
+
+    def _bars_page(self, params: dict[str, str | int]) -> dict[str, Any]:
+        try:
+            response = self._client.get("/v2/stocks/bars", params=params)
+        except httpx.TimeoutException as exc:
+            raise ProviderUnavailableError("Alpaca did not answer in time") from exc
+        except httpx.HTTPError as exc:
+            raise ProviderUnavailableError(f"could not reach Alpaca: {type(exc).__name__}") from exc
+        self._raise_for_status(response)
+        try:
+            payload = json.loads(response.text, parse_float=Decimal)
+        except ValueError as exc:
+            raise ProviderDataError("Alpaca returned a response that is not JSON") from exc
+        if not isinstance(payload, dict):
+            raise ProviderDataError("Alpaca returned bars in an unknown shape")
+        return payload
 
     def trade_pages(
         self, symbol: str, start: datetime, end: datetime, sort: Literal["asc", "desc"] = "asc"
