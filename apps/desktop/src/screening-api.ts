@@ -8,6 +8,69 @@ import type {
 import { callForKind, type ApiTarget } from "./market-api";
 
 /**
+ * The Alpaca premarket scan of one session (ADR 0071): Alpaca SIP 1m bars read again with
+ * the condition's rules, kept apart from Kiwoom's condition record. No contract schema yet;
+ * the shape follows `services/screening/premarket_scan.py`.
+ */
+export interface PremarketScan {
+  kind: "premarket_scan";
+  session_date: string;
+  source_id: string;
+  rules_version: string;
+  warnings: string[];
+  scans: number;
+  failed_scans: number;
+  last_scan: PremarketScanRun | null;
+  last_good_scan: PremarketScanRun | null;
+  hits: PremarketHit[];
+}
+
+export interface PremarketScanRun {
+  cutoff_utc: string;
+  started_at_utc: string;
+  finished_at_utc: string;
+  after_the_fact: boolean;
+  rules_version: string;
+  status: "ok" | "error";
+  error: string | null;
+  symbols_asked: number | null;
+  symbols_with_bars: number | null;
+}
+
+export interface PremarketHit {
+  symbol: string;
+  instrument_id?: string;
+  first_pass_utc: string;
+  first_found_at_utc: string;
+  found_after_the_fact: boolean;
+  in_last_scan: boolean;
+  at_first_pass: {
+    price: string;
+    change_percent: string | null;
+    volume: string;
+    rise: string[];
+    above: string[];
+  };
+  latest: {
+    bar_end_utc: string;
+    price: string;
+    change_percent: string | null;
+    open: string;
+    high: string;
+    low: string;
+    volume: string;
+    passing: boolean;
+  };
+  previous_close: string | null;
+  possible_split: boolean;
+  market_cap?: {
+    usd: string | null;
+    within_limit: boolean | null;
+    reason?: string;
+  } | null;
+}
+
+/**
  * Daily candidate screening (ADR 0052): today's candidates from the condition record
  * plus added tickers, and the news, dilution, off-exchange and structure checks. Results are stored on the API; nothing here
  * places an order or approves a plan.
@@ -59,6 +122,8 @@ export interface ScreeningApi {
    * minute, rebuilt from 1m bars on each call. States only; nothing orders.
    */
   flow?(sessionDate?: string): Promise<ScreeningFlowWatch>;
+  /** The Alpaca premarket list of a session (ADR 0071), apart from the candidates. */
+  premarket?(sessionDate?: string): Promise<PremarketScan>;
 }
 
 export function createScreeningApi(
@@ -96,6 +161,14 @@ export function createScreeningApi(
         "/v1/screening/candidates",
         "screening_candidates",
         { method: "POST", body: { symbol, ...dated(sessionDate) } },
+      );
+    },
+    premarket(sessionDate) {
+      const query = sessionDate ? `?session_date=${sessionDate}` : "";
+      return callForKind<PremarketScan>(
+        target,
+        `/v1/screening/premarket${query}`,
+        "premarket_scan",
       );
     },
     flow(sessionDate) {

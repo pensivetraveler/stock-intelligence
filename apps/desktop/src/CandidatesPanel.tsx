@@ -9,6 +9,7 @@ import { Fragment, useEffect, useState } from "react";
 
 import { useI18n } from "./i18n";
 import { Notice, PanelBar } from "./PanelParts";
+import { PremarketList } from "./PremarketList";
 import type { InstrumentListing } from "./market-api";
 import type { ChartPriceLevel } from "./PriceChart";
 import type { ScreeningApi } from "./screening-api";
@@ -414,19 +415,19 @@ export function CandidatesPanel({
     };
   }, [api, reload, asOf, sessionDate, readOnly]);
 
-  const add = () => {
-    const symbol = adding.trim().toUpperCase();
+  const addSymbol = (symbol: string, clear = false) => {
     if (!symbol) return;
     api
       .addCandidate(symbol, document?.session_date)
       .then((found) => {
         setDocument(found);
-        setAdding("");
+        if (clear) setAdding("");
       })
       .catch((reason: unknown) =>
         setRunError(t("candidates.addFailed", { error: errorText(reason) })),
       );
   };
+  const add = () => addSymbol(adding.trim().toUpperCase(), true);
   const runOne = (kind: OtherKind, symbol: string, llm: boolean) => {
     const date = document?.session_date;
     if (kind === "news") return api.runNewsCheck(symbol, date);
@@ -1112,6 +1113,13 @@ export function CandidatesPanel({
           onShow={show}
         />
       ) : null}
+      <PremarketList
+        api={api}
+        sessionDate={document?.session_date ?? sessionDate}
+        readOnly={readOnly}
+        listed={new Set(document?.candidates.map((item) => item.symbol) ?? [])}
+        onAdd={readOnly ? undefined : (symbol) => addSymbol(symbol)}
+      />
       <p className="workspace-note panel-foot">{t("candidates.note")}</p>
     </section>
   );

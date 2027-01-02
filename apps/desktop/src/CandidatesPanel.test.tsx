@@ -393,6 +393,79 @@ describe("CandidatesPanel", () => {
     await screen.findByText("ZZZQ");
   });
 
+  it("shows the Alpaca premarket list apart and adds a hit by hand", async () => {
+    const empty = { ...candidates(), candidates: [] };
+    const premarket = {
+      kind: "premarket_scan" as const,
+      session_date: "2026-11-09",
+      source_id: "alpaca-sip",
+      rules_version: "siw-premarket-scan-1",
+      warnings: [],
+      scans: 3,
+      failed_scans: 0,
+      last_scan: null,
+      last_good_scan: {
+        cutoff_utc: "2026-11-09T13:05:00.000Z",
+        started_at_utc: "2026-11-09T13:05:15.000Z",
+        finished_at_utc: "2026-11-09T13:05:40.000Z",
+        after_the_fact: false,
+        rules_version: "siw-premarket-scan-1",
+        status: "ok" as const,
+        error: null,
+        symbols_asked: null,
+        symbols_with_bars: null,
+      },
+      hits: [
+        {
+          symbol: "TWG",
+          first_pass_utc: "2026-11-09T09:01:00.000Z",
+          first_found_at_utc: "2026-11-09T09:01:20.000Z",
+          found_after_the_fact: false,
+          in_last_scan: true,
+          at_first_pass: {
+            price: "1.23",
+            change_percent: "31.5",
+            volume: "120000",
+            rise: ["R"],
+            above: ["T"],
+          },
+          latest: {
+            bar_end_utc: "2026-11-09T13:05:00.000Z",
+            price: "1.40",
+            change_percent: "49.7",
+            open: "1.00",
+            high: "1.50",
+            low: "0.98",
+            volume: "900000",
+            passing: true,
+          },
+          previous_close: "0.935",
+          possible_split: false,
+          market_cap: { usd: "50000000", within_limit: true },
+        },
+      ],
+    };
+    const api = {
+      candidates: vi.fn(() => Promise.resolve(empty)),
+      addCandidate: vi.fn(() => Promise.resolve(candidates())),
+      premarket: vi.fn(() => Promise.resolve(premarket)),
+      check: vi.fn(),
+      ...unused(),
+    } as ScreeningApi;
+    render(<CandidatesPanel api={api} onPick={vi.fn()} />);
+    const list = await screen.findByRole("region", {
+      name: "Alpaca premarket surges",
+    });
+    await screen.findByText("TWG");
+    expect(list.textContent).toContain(
+      "Source: alpaca-sip · apart from Kiwoom",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Add to candidates" }));
+    await waitFor(() =>
+      expect(api.addCandidate).toHaveBeenCalledWith("TWG", "2026-11-09"),
+    );
+  });
+
   it("asks for rules-only dilution and keeps unknown prices unknown", async () => {
     const supply = {
       kind: "screening_check",

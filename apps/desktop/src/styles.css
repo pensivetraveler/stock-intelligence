@@ -5036,6 +5036,30 @@ details.ledger > summary {
   align-items: flex-end;
 }
 
+/* Alpaca 장전 급등(ADR 0071): 키움 후보와 떨어진 별도 목록 */
+.premarket-list {
+  margin-top: 12px;
+  border-top: 1px solid var(--siw-rule);
+  padding-top: 8px;
+}
+
+.premarket-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.premarket-warnings {
+  margin: 6px 0;
+  padding-left: 18px;
+  font-size: var(--siw-font-size-xs);
+}
+
+.premarket-list td .chip + .chip {
+  margin-left: 4px;
+}
+
 /* 차트 AI 해설 N2 — 번호 단계 안 */
 .agent-analysis > .step:first-of-type {
   margin-top: 4px;
