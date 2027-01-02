@@ -4105,3 +4105,10 @@
 - **실제 자료 확인(지난 세션, 읽기 전용):** 11-30~12-04 키움 장전 141종목일 중 125건을 찾았다. 못 찾은 16건 중 11건은 지금 Alpaca 상장 목록에 없는 종목이다. 키움이 빈 12-30·12-31에는 19종목씩 나왔다.
 - **시험:** `tests/screening/test_premarket_scan.py`, `tests/market_data/test_alpaca.py`.
 - **남은 것:** 장중 실제 실행 확인(2027-01-04 18:00 KST부터), 상주 API 배포, 화면 표시, 키움 문의([문의문](runbooks/kiwoom-premarket-inquiry.md))와 답.
+
+## 2027-01-03 오늘의 후보에 Alpaca 장전 급등 별도 목록 (ADR 0071 화면, 요청 #sel-condition-716)
+
+- **요청·결정:** 조건검색 세션 요청 #sel-condition-716. 사용자가 이 세션 채팅에서 "A 기존 패널 모양대로 고정 데이터로 바로 구현"을 골랐다(2027-01-03, mondash 721).
+- **한 일:** `apps/desktop/src/PremarketList.tsx`를 오늘의 후보 패널 아래에 붙였다(종목 발굴·날짜별 후보 둘 다). `GET /v1/screening/premarket?session_date=`을 읽고 키움 후보와 합치지 않는다. 출처(`alpaca-sip`)·경고·"검사 저절로 안 돎"을 보이고, 스캔 0회(아직 스캔 안 함)·모두 실패·0건·N건을 따로 적는다. 마지막 스캔만 실패하면 마지막 성공 목록과 함께 알린다. 시총 10억$ 초과·미확인, 분할 의심, 마지막 스캔에 없음, 사후 스캔은 표시로 붙이고 숨기지 않는다. 오늘 세션만 "후보에 추가"(기존 `POST /v1/screening/candidates`)가 있고, 이미 후보면 "후보에 있음". 오늘은 1분마다 다시 읽는다. `screening-api.ts`에 `premarket()`과 응답 타입(계약 스키마 없음, `premarket_scan.py` 모양)을 더했다.
+- **시험:** `PremarketList.test.tsx` 8개, `CandidatesPanel.test.tsx` 1개 추가(목록 표시·추가 호출).
+- **남은 것:** 계약 스키마(`premarket_scan`)가 없다 — API가 응답을 계약으로 검증하지 않는다(조건검색 세션 몫). 실제 스캔 결과로 본 화면은 2027-01-04 18:01 KST 첫 실행 뒤 확인한다.
