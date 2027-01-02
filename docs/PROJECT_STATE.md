@@ -4104,4 +4104,13 @@
 - **한 일:** `services/screening/premarket_scan.py`와 `services/api/premarket_routes.py`. 상주 API가 뉴욕 04:01부터 정규장 개장까지 1분마다 전 종목 1분봉에 SIW_당일급등주 조건을 적용한다(`SIW_PREMARKET_SCAN=0`이면 끔). `GET /v1/screening/premarket`, `POST /v1/screening/premarket/scan`. 키움 후보 목록과 섞지 않고, 자동 검사도 돌리지 않는다.
 - **실제 자료 확인(지난 세션, 읽기 전용):** 11-30~12-04 키움 장전 141종목일 중 125건을 찾았다. 못 찾은 16건 중 11건은 지금 Alpaca 상장 목록에 없는 종목이다. 키움이 빈 12-30·12-31에는 19종목씩 나왔다.
 - **시험:** `tests/screening/test_premarket_scan.py`, `tests/market_data/test_alpaca.py`.
-- **남은 것:** 장중 실제 실행 확인(2027-01-04 18:00 KST부터), 상주 API 배포, 화면 표시, 키움 문의([문의문](runbooks/kiwoom-premarket-inquiry.md))와 답.
+- **배포:** 2027-01-03 00:29 KST 상주 API(8765). 조회 응답만 확인했다.
+- **남은 것:** 장중 실제 실행 확인(2027-01-04 18:00 KST부터), 화면 표시, 키움 문의([문의문](runbooks/kiwoom-premarket-inquiry.md))와 답.
+
+## 2027-01-01 1분봉 수신 원장 (ADR 0070, 요청 LA-REG-0101-BUILD)
+
+- **바뀐 것:** 시세 저장소에 없어 `alpaca-sip` 1분봉을 새로 받을 때마다 본문 수신·검증·저장 시각(UTC·monotonic ns), 본문 SHA-256, 분봉 판본(OHLCV·지문)과 `live`/`backfill`/`refetch`/`unknown`을 `bar_receipts.sqlite3`에 남긴다. 코드는 `services/market_data/bar_receipts.py`, 연결은 `storage.py`의 `CachedMarketDataProvider`와 `alpaca.py`의 `_fetch_pages`다. API, `backfill`, `fill-candidates`가 모두 이 길을 지난다.
+- **원칙:** 추가만 한다. 이전 봉은 소급하지 않고, 증명할 수 없으면 `unknown`이다. `live`는 `origin`이 `api`일 때만 가능하고, 보강 작업은 공개 직후에도 `backfill`이다(LA-REG-0101-FIX). 수신 시각은 마지막 성공 페이지를 다 받은 시각, 곧 상한이다. 기록이 실패해도 수집 결과는 같다. 읽는 법은 [런북](runbooks/bar-receipts.md).
+- **시험:** `tests/market_data/test_bar_receipts.py`, `tests/collector/test_candidate_bars.py`. HTTP와 시계는 가짜다.
+- **배포:** 2027-01-01 19:19 KST부터 이 Mac의 상주 API(8765)에 병합 전 커밋으로 들어가 있다. 2027-01-03 00:29 KST에 장전 후보(ADR 0071)와 합쳐 다시 배포했다.
+- **남은 것:** 실제 수신 확인(런북 "배포와 확인" 3~6).

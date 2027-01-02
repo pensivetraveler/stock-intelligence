@@ -93,6 +93,7 @@ def run_backfill(
     stop: threading.Event | None = None,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
+    origin: str = "backfill",
 ) -> dict[str, Any]:
     """Fill the local cache for one range as a resumable acquisition job.
 
@@ -113,7 +114,7 @@ def run_backfill(
             raise InvalidBarsQueryError(f"{name} must align to a minute boundary")
 
     throttled = ThrottledProvider(upstream, min_interval_seconds, clock=clock, sleep=sleep)
-    cached = CachedMarketDataProvider(throttled, store)
+    cached = CachedMarketDataProvider(throttled, store, origin=origin)
     job_key = store.enqueue_job(whole, upstream.source_id)
     summary: dict[str, Any] = {"job_key": job_key, "service": "collector"}
     if store.job_state(job_key)["status"] == "succeeded":
