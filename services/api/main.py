@@ -35,6 +35,12 @@ from services.api.journal_routes import register_import_routes, register_journal
 from services.api.live_routes import register_live_routes
 from services.api.paper_routes import register_paper_routes
 from services.api.parent_watch import parent_pid_from_env, start_parent_watch
+from services.api.premarket_routes import (
+    PremarketRunner,
+    PremarketScans,
+    premarket_scan_enabled,
+    register_premarket_routes,
+)
 from services.api.review_routes import register_review_routes
 from services.api.screener_routes import register_screener_routes
 from services.api.screening_flow_routes import register_screening_flow_routes
@@ -1028,7 +1034,11 @@ def create_app(
             if news_auto_enabled()
             else None
         )
+        # Premarket movers from Alpaca SIP, while Kiwoom's premarket list is empty (ADR 0071).
+        premarket = PremarketRunner(premarket_scans).start() if premarket_scan_enabled() else None
         yield
+        if premarket is not None:
+            premarket.set()
         if news_auto is not None:
             news_auto.set()
         if stage4 is not None:
@@ -2078,6 +2088,13 @@ def create_app(
             return None
         return shares_from_stock_info(stock_info(session, instrument_id, symbol, clock))
 
+    premarket_scans = PremarketScans(
+        data_dir=screening.data_dir,
+        source=boats,
+        clock=clock,
+        read_shares=toss_shares,
+    )
+    register_premarket_routes(application, scans=premarket_scans, error_response=_error_response)
     register_technique_card_routes(
         application,
         cards=_LazyTechniqueCards(clock).get,

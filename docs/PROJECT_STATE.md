@@ -4094,3 +4094,11 @@
 - **확인(2027-01-01 19:05–19:16 KST, 이 Mac):** 3회 모두 종료 코드 0. 보정 전 오차는 +0.057초, +0.005초, +0.003초. 2·3회차에는 서버 무응답이 있었지만 같은 회차의 재시도로 맞췄다.
 - **미확인:** 재부팅·잠자기 뒤 동작, macOS `timed`가 같은 때 보정할 때의 상호작용(확인한 11분 동안 `timed`의 보정 기록은 없었다). 서버가 답하지 않으면 기록이 길어지며 로그 자동 정리는 없다.
 - **과거 기록:** 설치 전에 Mac 시각으로 찍은 기록은 몇 초까지 어긋났을 수 있다. 소급해 고치지 않는다.
+
+## 2027-01-02 Alpaca 장전 후보 찾기 (ADR 0071)
+
+- **결정:** 사용자 "Alpaca 장전 후보 + 키움 문의"(mondash 615의 D).
+- **한 일:** `services/screening/premarket_scan.py`와 `services/api/premarket_routes.py`. 상주 API가 뉴욕 04:01부터 정규장 개장까지 1분마다 전 종목 1분봉에 SIW_당일급등주 조건을 적용한다(`SIW_PREMARKET_SCAN=0`이면 끔). `GET /v1/screening/premarket`, `POST /v1/screening/premarket/scan`. 키움 후보 목록과 섞지 않고, 자동 검사도 돌리지 않는다.
+- **실제 자료 확인(지난 세션, 읽기 전용):** 11-30~12-04 키움 장전 141종목일 중 125건을 찾았다. 못 찾은 16건 중 11건은 지금 Alpaca 상장 목록에 없는 종목이다. 키움이 빈 12-30·12-31에는 19종목씩 나왔다.
+- **시험:** `tests/screening/test_premarket_scan.py`, `tests/market_data/test_alpaca.py`.
+- **남은 것:** 장중 실제 실행 확인(2027-01-04 18:00 KST부터), 상주 API 배포, 화면 표시, 키움 문의([문의문](runbooks/kiwoom-premarket-inquiry.md))와 답.
